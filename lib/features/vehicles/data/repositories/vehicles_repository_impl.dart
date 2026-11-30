@@ -35,7 +35,7 @@ class VehiclesRepositoryImpl implements VehiclesRepository {
 
   @override
   Future<void> deleteVehicle(int id) async {
-    await (db.delete(db.vehicles)..where((t) => t.id.equals(id))).go();
+    await db.deleteVehicle(id);
   }
 
   @override

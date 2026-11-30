@@ -68,9 +68,13 @@ class VehicleBloc extends Bloc<VehicleEvent, VehicleState> {
     VehicleDeleteRequested event,
     Emitter<VehicleState> emit,
   ) async {
-    await (_db.delete(_db.vehicles)
-          ..where((t) => t.id.equals(event.vehicleId)))
-        .go();
+    try {
+      await _db.deleteVehicle(event.vehicleId);
+    } on Object catch (error, stackTrace) {
+      // The page only offers deleting non-default vehicles; report anything
+      // unexpected instead of crashing the event handler.
+      addError(error, stackTrace);
+    }
   }
 
   Future<void> _onSetDefault(

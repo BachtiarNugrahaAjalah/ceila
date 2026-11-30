@@ -61,17 +61,25 @@ class _VehiclesPageState extends State<VehiclesPage> {
                       ),
                       IconButton(
                         icon: const Icon(Icons.delete),
+                        tooltip: v.isDefault
+                            ? 'Kendaraan default tidak bisa dihapus'
+                            : 'Hapus',
                         onPressed: v.isDefault
                             ? null
-                            : () => context
-                                .read<VehicleBloc>()
-                                .add(VehicleDeleteRequested(v.id)),
+                            : () => _confirmDelete(
+                                context,
+                                vehicle: v,
+                                defaultName: state.vehicles
+                                    .where((x) => x.isDefault)
+                                    .map((x) => x.name)
+                                    .firstOrNull,
+                              ),
                       ),
                     ],
                   ),
-                  onTap: () => context
-                      .read<VehicleBloc>()
-                      .add(VehicleSetDefaultRequested(v.id)),
+                  onTap: () => context.read<VehicleBloc>().add(
+                    VehicleSetDefaultRequested(v.id),
+                  ),
                 ),
               );
             },
@@ -79,6 +87,36 @@ class _VehiclesPageState extends State<VehiclesPage> {
         },
       ),
     );
+  }
+
+  Future<void> _confirmDelete(
+    BuildContext context, {
+    required VehicleItem vehicle,
+    required String? defaultName,
+  }) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Hapus ${vehicle.name}?'),
+        content: Text(
+          'Catatan perawatan kendaraan ini akan dipindah ke '
+          '${defaultName ?? 'kendaraan default'}.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && context.mounted) {
+      context.read<VehicleBloc>().add(VehicleDeleteRequested(vehicle.id));
+    }
   }
 
   Future<void> _showAddDialog(BuildContext context) async {
@@ -104,17 +142,11 @@ class _VehiclesPageState extends State<VehiclesPage> {
       ),
     );
     if (ok == true && _name.text.trim().isNotEmpty && context.mounted) {
-      context
-          .read<VehicleBloc>()
-          .add(VehicleAddRequested(_name.text.trim()));
+      context.read<VehicleBloc>().add(VehicleAddRequested(_name.text.trim()));
     }
   }
 
-  Future<void> _showUpdateKm(
-    BuildContext context,
-    int id,
-    int current,
-  ) async {
+  Future<void> _showUpdateKm(BuildContext context, int id, int current) async {
     final controller = TextEditingController(text: current.toString());
     final ok = await showDialog<bool>(
       context: context,
@@ -139,9 +171,7 @@ class _VehiclesPageState extends State<VehiclesPage> {
     );
     final km = int.tryParse(controller.text.trim());
     if (ok == true && km != null && context.mounted) {
-      context
-          .read<VehicleBloc>()
-          .add(VehicleUpdateKmRequested(id, km));
+      context.read<VehicleBloc>().add(VehicleUpdateKmRequested(id, km));
     }
   }
 }

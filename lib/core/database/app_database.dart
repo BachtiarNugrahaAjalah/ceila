@@ -114,4 +114,24 @@ class AppDatabase extends _$AppDatabase {
           ..limit(1))
         .getSingle();
   }
+
+  /// Deletes a vehicle and moves its entries to the default vehicle, so the
+  /// service history is kept and the foreign key stays valid.
+  ///
+  /// Returns how many entries were moved. Throws [StateError] for the default
+  /// vehicle, which must stay because new maintenance entries use it.
+  Future<int> deleteVehicle(int id) {
+    return transaction(() async {
+      final defaultVehicle = await getDefaultVehicle();
+      if (defaultVehicle.id == id) {
+        throw StateError('The default vehicle cannot be deleted.');
+      }
+      final moved =
+          await (update(entries)..where((t) => t.vehicleId.equals(id))).write(
+            EntriesCompanion(vehicleId: Value(defaultVehicle.id)),
+          );
+      await (delete(vehicles)..where((t) => t.id.equals(id))).go();
+      return moved;
+    });
+  }
 }
