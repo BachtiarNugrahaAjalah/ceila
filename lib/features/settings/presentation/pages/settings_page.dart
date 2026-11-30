@@ -121,21 +121,64 @@ class _SettingsPageState extends State<SettingsPage> {
             ListTile(
               leading: const Icon(Icons.restore_outlined),
               title: const Text('Pulihkan dari cadangan'),
-              onTap: () async {
-                final n = await BackupService(sl()).restoreJson();
-                // Restored entries get new ids, so old reminders are stale.
-                if (n > 0) await sl<ReminderService>().resync();
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Dipulihkan: $n entri')),
-                  );
-                }
-              },
+              onTap: _restoreBackup,
             ),
           ],
         ],
       ),
     );
+  }
+
+  Future<void> _restoreBackup() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Pulihkan dari cadangan?'),
+        content: const Text(
+          'Semua catatan dan kendaraan saat ini akan diganti dengan isi file '
+          'cadangan. Tindakan ini tidak bisa dibatalkan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Pulihkan'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    String message;
+    try {
+      final result = await BackupService(sl()).restoreJson();
+      if (result == null) return;
+      message =
+          'Dipulihkan: ${result.entries} catatan'
+          '${result.vehicles > 0 ? ', ${result.vehicles} kendaraan' : ''}.';
+      // Reminders are keyed by entry id; rebuild them from the restored data.
+      try {
+        await sl<ReminderService>().resync();
+      } on Exception catch (error, stackTrace) {
+        FlutterError.reportError(
+          FlutterErrorDetails(exception: error, stack: stackTrace),
+        );
+      }
+    } on BackupFormatException catch (error) {
+      message = error.message;
+    } on Exception catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(exception: error, stack: stackTrace),
+      );
+      message = 'Pemulihan gagal. Data tidak diubah.';
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
   }
 
   Future<void> _setLockEnabled(bool enabled) async {
