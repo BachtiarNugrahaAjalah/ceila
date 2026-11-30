@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'core/di/injection.dart';
+import 'features/app_lock/presentation/app_lock_controller.dart';
+import 'features/app_lock/presentation/app_lock_gate.dart';
 import 'features/entries/presentation/bloc/entries_bloc.dart';
 import 'features/entries/presentation/bloc/entries_event_state.dart';
 import 'features/entries/presentation/pages/entries_page.dart';
@@ -17,6 +19,7 @@ import 'features/vehicles/presentation/bloc/vehicle_event_state.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initDependencies();
+  await sl<AppLockController>().init();
   runApp(const CeilaApp());
   if (OverlayService.isPlatformSupported) {
     unawaited(sl<OverlayService>().start());
@@ -63,6 +66,10 @@ class CeilaApp extends StatelessWidget {
           colorSchemeSeed: Colors.teal,
           useMaterial3: true,
           brightness: Brightness.dark,
+        ),
+        builder: (context, child) => AppLockGate(
+          controller: sl<AppLockController>(),
+          child: child ?? const SizedBox.shrink(),
         ),
         home: const EntriesPage(),
       ),

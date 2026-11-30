@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
-import 'package:local_auth/local_auth.dart';
 
 import '../../../../core/di/injection.dart';
+import '../../../app_lock/presentation/app_lock_controller.dart';
 import '../../../backup/data/backup_service.dart';
 import '../../../finance/presentation/pages/finance_page.dart';
 import '../../../overlay/data/overlay_service.dart';
@@ -21,9 +21,9 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   final _settings = sl<SettingsRepository>();
+  final _appLock = sl<AppLockController>();
   bool _overlay = false;
   bool _reminders = true;
-  bool _lock = false;
   bool _loading = true;
 
   @override
@@ -35,12 +35,10 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _load() async {
     final o = await _settings.getOverlayEnabled();
     final r = await _settings.getRemindersEnabled();
-    final l = await _settings.getAppLockEnabled();
     if (mounted) {
       setState(() {
         _overlay = o;
         _reminders = r;
-        _lock = l;
         _loading = false;
       });
     }
@@ -77,21 +75,16 @@ class _SettingsPageState extends State<SettingsPage> {
                 value: _overlay,
                 onChanged: _setOverlayEnabled,
               ),
-            SwitchListTile(
-              title: const Text('Kunci aplikasi'),
-              subtitle: const Text('Gunakan biometrik/PIN perangkat.'),
-              value: _lock,
-              onChanged: (v) async {
-                final auth = LocalAuthentication();
-                final ok = await auth.authenticate(
-                  localizedReason: 'Konfirmasi untuk mengubah kunci aplikasi',
-                  options: const AuthenticationOptions(biometricOnly: false),
-                );
-                if (ok) {
-                  await _settings.setAppLockEnabled(v);
-                  setState(() => _lock = v);
-                }
-              },
+            ListenableBuilder(
+              listenable: _appLock,
+              builder: (context, _) => SwitchListTile(
+                title: const Text('Kunci aplikasi'),
+                subtitle: const Text(
+                  'Minta biometrik/PIN perangkat setiap membuka Ceila.',
+                ),
+                value: _appLock.isEnabled,
+                onChanged: _appLock.isAuthenticating ? null : _setLockEnabled,
+              ),
             ),
           ],
           const Divider(),
@@ -140,6 +133,14 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _setLockEnabled(bool enabled) async {
+    final error = await _appLock.setEnabled(enabled);
+    if (error != null && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error)));
+    }
   }
 
   Future<void> _setOverlayEnabled(bool enabled) async {

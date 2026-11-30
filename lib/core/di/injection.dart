@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
 
 import '../../core/database/app_database.dart';
+import '../../features/app_lock/data/device_authenticator.dart';
+import '../../features/app_lock/presentation/app_lock_controller.dart';
 import '../../features/entries/data/datasources/entries_local_datasource.dart';
 import '../../features/entries/data/repositories/entries_repository_impl.dart';
 import '../../features/entries/domain/repositories/entries_repository.dart';
@@ -30,6 +33,9 @@ Future<void> initDependencies() async {
   sl.registerLazySingleton(() => DeleteEntry(sl()));
   sl.registerLazySingleton(() => SetTaskDone(sl()));
   sl.registerLazySingleton(() => SettingsRepository());
+  sl.registerLazySingleton(
+    () => AppLockController(sl(), DeviceAuthenticator(), supported: !kIsWeb),
+  );
   sl.registerLazySingleton(() => ReminderService(sl(), sl()));
   sl.registerLazySingleton(() => OverlayService(sl(), sl(), sl(), sl(), sl()));
   sl.registerLazySingleton<VehiclesRepository>(
