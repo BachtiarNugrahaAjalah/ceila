@@ -40,6 +40,30 @@ Menjalankan tes:
 flutter test
 ```
 
+## Build rilis
+APK rilis harus selalu ditandatangani dengan kunci yang sama. APK dengan kunci lain tidak bisa meng-update Ceila yang sudah terpasang.
+
+1. Buat keystore sekali saja, dan simpan **di luar** folder repo. `keytool` ikut terpasang bersama JDK atau Android Studio (`<Android Studio>/jbr/bin/keytool`):
+   ```bash
+   keytool -genkey -v -keystore C:/Users/<nama>/keys/ceila-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias ceila
+   ```
+2. Buat `android/key.properties`. File ini sudah dikecualikan oleh `android/.gitignore`, jadi jangan di-commit:
+   ```properties
+   storePassword=<password keystore>
+   keyPassword=<password kunci>
+   keyAlias=ceila
+   storeFile=C:/Users/<nama>/keys/ceila-release.jks
+   ```
+   Pakai garis miring `/` di `storeFile`, karena `\` dibaca sebagai karakter escape di file `.properties`.
+3. Build:
+   ```bash
+   flutter build apk --release
+   ```
+
+Tanpa `key.properties`, build rilis memakai kunci debug. Cara ini hanya cocok untuk uji coba.
+
+**Simpan cadangan keystore dan password-nya di tempat aman.** Kalau keduanya hilang, Ceila tidak bisa di-update lagi dan harus dipasang ulang sebagai aplikasi baru.
+
 ## Catatan platform
 - **Floating icon**: butuh izin *Tampilkan di atas aplikasi lain*. Perilakunya sangat bergantung pada perangkat dan produsen, jadi uji di HP asli. Floating icon tidak ikut terkunci oleh kunci aplikasi.
 - **Pengingat**: izin notifikasi (Android 13+) diminta saat aplikasi dibuka. Pengingat muncul saat tenggat tiba, lalu tugas yang terlambat diingatkan tiap jam lewat alarm latar belakang sampai ditandai selesai, juga saat aplikasi tertutup. Waktunya tidak presisi sampai menit, dan optimasi baterai di beberapa merek HP bisa menundanya. Jika pengingat tidak muncul, matikan optimasi baterai untuk Ceila.
