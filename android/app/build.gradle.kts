@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.ceila"
+    namespace = "id.bachtiar.ceila"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -16,7 +16,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.ceila"
+        applicationId = "id.bachtiar.ceila"
         minSdk = 29
         multiDexEnabled = true
         targetSdk = flutter.targetSdkVersion
