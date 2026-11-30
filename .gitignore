@@ -48,6 +48,4 @@ app.*.map.json
 .widget_preview/
 
 PRD-Ceila.md
-tables.dart
-app_database.dart
 .github
