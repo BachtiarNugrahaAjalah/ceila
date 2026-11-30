@@ -17,7 +17,13 @@ QueryExecutor _openDatabase() {
     );
   }
 
-  return driftDatabase(name: 'ceila');
+  // Background isolates (hourly reminder check, notification actions) open
+  // the database too. Sharing one connection keeps the UI's streams updated
+  // when they write.
+  return driftDatabase(
+    name: 'ceila',
+    native: const DriftNativeOptions(shareAcrossIsolates: true),
+  );
 }
 
 @DriftDatabase(tables: [Vehicles, Entries])
@@ -72,8 +78,8 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  Stream<List<Entry>> watchOverdueTasks() {
-    final now = DateTime.now();
+  /// Unfinished tasks whose due date is before [now].
+  Future<List<Entry>> getOverdueTasks(DateTime now) {
     final q = select(entries)
       ..where(
         (t) =>
@@ -82,7 +88,15 @@ class AppDatabase extends _$AppDatabase {
             t.dueDate.isSmallerThanValue(now),
       )
       ..orderBy([(t) => OrderingTerm.asc(t.dueDate)]);
-    return q.watch();
+    return q.get();
+  }
+
+  /// Unfinished entries of any type whose due date is after [now].
+  Future<List<Entry>> getUpcomingDueEntries(DateTime now) {
+    final q = select(entries)
+      ..where((t) => t.isDone.equals(false) & t.dueDate.isBiggerThanValue(now))
+      ..orderBy([(t) => OrderingTerm.asc(t.dueDate)]);
+    return q.get();
   }
 
   Stream<List<Entry>> watchOpenTasks() {

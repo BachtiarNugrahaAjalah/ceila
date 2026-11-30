@@ -63,7 +63,8 @@ class _SettingsPageState extends State<SettingsPage> {
               onChanged: (v) async {
                 await _settings.setRemindersEnabled(v);
                 setState(() => _reminders = v);
-                if (v) await sl<ReminderService>().startWatching();
+                final reminders = sl<ReminderService>();
+                await (v ? reminders.start() : reminders.stop());
               },
             ),
             if (OverlayService.isPlatformSupported)
@@ -122,6 +123,8 @@ class _SettingsPageState extends State<SettingsPage> {
               title: const Text('Pulihkan dari cadangan'),
               onTap: () async {
                 final n = await BackupService(sl()).restoreJson();
+                // Restored entries get new ids, so old reminders are stale.
+                if (n > 0) await sl<ReminderService>().resync();
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(content: Text('Dipulihkan: $n entri')),

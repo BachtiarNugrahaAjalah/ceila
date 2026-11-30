@@ -13,6 +13,7 @@ import 'features/finance/presentation/bloc/finance_bloc.dart';
 import 'features/finance/presentation/bloc/finance_event_state.dart';
 import 'features/overlay/data/overlay_service.dart';
 import 'features/overlay/presentation/overlay_entrypoint.dart';
+import 'features/reminders/data/reminder_service.dart';
 import 'features/vehicles/presentation/bloc/vehicle_bloc.dart';
 import 'features/vehicles/presentation/bloc/vehicle_event_state.dart';
 
@@ -21,6 +22,9 @@ Future<void> main() async {
   await initDependencies();
   await sl<AppLockController>().init();
   runApp(const CeilaApp());
+  if (ReminderService.isPlatformSupported) {
+    unawaited(sl<ReminderService>().start());
+  }
   if (OverlayService.isPlatformSupported) {
     unawaited(sl<OverlayService>().start());
   }
