@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/app_theme.dart';
 import 'app_lock_controller.dart';
 
 /// Covers the whole app with a lock screen while [controller] is locked.
@@ -74,30 +75,34 @@ class _LockScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = CeilaColors.of(context);
     final message = controller.message;
     return Material(
-      color: theme.colorScheme.surface,
+      color: colors.canvas,
       child: SafeArea(
         child: Center(
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(28),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  Icons.lock_outline,
-                  size: 56,
-                  color: theme.colorScheme.primary,
+                CeilaIconBadge(
+                  icon: Icons.lock_outline,
+                  tone: colors.task,
+                  size: 72,
+                  iconSize: 34,
                 ),
-                const SizedBox(height: 16),
-                Text('Ceila terkunci', style: theme.textTheme.titleLarge),
+                const SizedBox(height: 20),
+                Text('Ceila terkunci', style: theme.textTheme.headlineSmall),
                 const SizedBox(height: 8),
                 Text(
                   message ?? 'Verifikasi dengan biometrik atau PIN perangkat.',
                   textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.textSecondary,
+                  ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 28),
                 FilledButton.icon(
                   onPressed: controller.isAuthenticating
                       ? null

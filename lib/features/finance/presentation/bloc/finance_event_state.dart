@@ -24,6 +24,7 @@ class FinanceSummaryState extends Equatable {
     int? balance,
     bool? loading,
     String? error,
+    bool clearError = false,
   }) {
     return FinanceSummaryState(
       period: period ?? this.period,
@@ -31,7 +32,7 @@ class FinanceSummaryState extends Equatable {
       totalExpense: totalExpense ?? this.totalExpense,
       balance: balance ?? this.balance,
       loading: loading ?? this.loading,
-      error: error,
+      error: clearError ? null : error ?? this.error,
     );
   }
 

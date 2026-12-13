@@ -41,6 +41,47 @@ void main() {
     expect(tasks.map((task) => task.title), ['Open task']);
   });
 
+  group('watchEntries search', () {
+    setUp(() async {
+      await database.into(database.entries).insert(
+            EntriesCompanion.insert(
+              type: EntryType.expense,
+              title: 'Diskon 50% kopi',
+              note: const Value('Promo akhir pekan'),
+            ),
+          );
+      await database.into(database.entries).insert(
+            EntriesCompanion.insert(
+              type: EntryType.task,
+              title: 'Bayar_listrik',
+              note: const Value('Tagihan bulan ini'),
+            ),
+          );
+      await database.into(database.entries).insert(
+            EntriesCompanion.insert(
+              type: EntryType.task,
+              title: 'Beli beras',
+            ),
+          );
+    });
+
+    test('matches title and note case-insensitively', () async {
+      final byTitle = await database.watchEntries(query: 'KOPI').first;
+      expect(byTitle.map((e) => e.title), ['Diskon 50% kopi']);
+
+      final byNote = await database.watchEntries(query: 'TAGIHAN').first;
+      expect(byNote.map((e) => e.title), ['Bayar_listrik']);
+    });
+
+    test('treats % and _ as literal characters, not SQL wildcards', () async {
+      final percent = await database.watchEntries(query: '%').first;
+      expect(percent.map((e) => e.title), ['Diskon 50% kopi']);
+
+      final underscore = await database.watchEntries(query: '_').first;
+      expect(underscore.map((e) => e.title), ['Bayar_listrik']);
+    });
+  });
+
   group('deleteVehicle', () {
     // A fresh database has the default vehicle "Kendaraan saya" (id 1).
     late int motor;
@@ -100,6 +141,75 @@ void main() {
 
       expect(await vehicleOfEntries(), {'Servis': 1});
       expect(await database.select(database.vehicles).get(), hasLength(3));
+    });
+  });
+
+  group('completeTask & recurring tasks', () {
+    test('marks normal task done without spawning a new entry', () async {
+      final id = await database.into(database.entries).insert(
+            EntriesCompanion.insert(
+              type: EntryType.task,
+              title: 'Beli galon',
+              dueDate: Value(DateTime(2026, 12, 14, 9, 0)),
+              reminderMode: const Value(ReminderMode.repeatReminder),
+            ),
+          );
+
+      final spawned = await database.completeTask(id);
+
+      expect(spawned, isNull);
+      final all = await database.select(database.entries).get();
+      expect(all, hasLength(1));
+      expect(all.single.isDone, isTrue);
+    });
+
+    test('spawns next occurrence once when completing a recurring task', () async {
+      final id = await database.into(database.entries).insert(
+            EntriesCompanion.insert(
+              type: EntryType.task,
+              title: 'Bayar WiFi',
+              dueDate: Value(DateTime(2026, 1, 31, 10, 0)),
+              reminderMode: const Value(ReminderMode.recurringTask),
+              recurrenceRule: const Value(RecurrenceRule.monthly),
+            ),
+          );
+
+      final spawned = await database.completeTask(id);
+      expect(spawned, isNotNull);
+      expect(spawned!.title, 'Bayar WiFi');
+      expect(spawned.isDone, isFalse);
+      expect(spawned.dueDate, DateTime(2026, 2, 28, 10, 0));
+      expect(spawned.reminderMode, ReminderMode.recurringTask);
+      expect(spawned.recurrenceRule, RecurrenceRule.monthly);
+
+      // Completing the already-done task again does not spawn a duplicate.
+      expect(await database.completeTask(id), isNull);
+      final all = await database.select(database.entries).get();
+      expect(all, hasLength(2));
+    });
+
+    test('getOverdueTasks excludes recurringTask mode', () async {
+      final now = DateTime(2026, 12, 13, 12, 0);
+      await database.into(database.entries).insert(
+            EntriesCompanion.insert(
+              type: EntryType.task,
+              title: 'Pengingat berulang',
+              dueDate: Value(now.subtract(const Duration(hours: 2))),
+              reminderMode: const Value(ReminderMode.repeatReminder),
+            ),
+          );
+      await database.into(database.entries).insert(
+            EntriesCompanion.insert(
+              type: EntryType.task,
+              title: 'Tugas rutin',
+              dueDate: Value(now.subtract(const Duration(hours: 2))),
+              reminderMode: const Value(ReminderMode.recurringTask),
+              recurrenceRule: const Value(RecurrenceRule.daily),
+            ),
+          );
+
+      final overdue = await database.getOverdueTasks(now);
+      expect(overdue.map((e) => e.title), ['Pengingat berulang']);
     });
   });
 }

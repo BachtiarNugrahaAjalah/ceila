@@ -11,6 +11,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../../../core/database/app_database.dart';
 import '../../../core/database/tables.dart';
+import '../../entries/data/models/entry_mapper.dart';
 import '../../entries/domain/entities/entry_entity.dart';
 import '../../settings/data/settings_repository.dart';
 
@@ -183,8 +184,15 @@ class ReminderService {
   void _onResponse(NotificationResponse response) {
     final id = doneTaskId(response);
     if (id == null) return;
-    unawaited(db.setTaskDone(id, true));
-    unawaited(_plugin.cancel(id));
+    unawaited(_completeFromNotification(id));
+  }
+
+  Future<void> _completeFromNotification(int id) async {
+    final next = await db.completeTask(id);
+    await _plugin.cancel(id);
+    if (next != null) {
+      await scheduleForEntry(entryFromRow(next));
+    }
   }
 
   static NotificationDetails _details({
@@ -245,7 +253,13 @@ Future<void> notificationTapBackground(NotificationResponse response) async {
   DartPluginRegistrant.ensureInitialized();
   final db = AppDatabase();
   try {
-    await db.setTaskDone(id, true);
+    final next = await db.completeTask(id);
+    if (next != null) {
+      await ReminderService(
+        db,
+        SettingsRepository(),
+      ).scheduleForEntry(entryFromRow(next));
+    }
   } finally {
     await db.close();
   }

@@ -3,14 +3,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <application
-        android:label="ceila"
+        android:label="Ceila"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false">
         <service
             android:name="flutter.overlay.window.flutter_overlay_window.OverlayService"
             android:exported="false"
@@ -19,6 +19,24 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Floating quick-add icon for personal task and finance entries" />
         </service>
+
+        <service
+            android:name=".TransactionNotificationListenerService"
+            android:label="Ceila Deteksi Transaksi"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <receiver
+            android:name=".TransactionActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="id.bachtiar.ceila.ACTION_SAVE_TX" />
+                <action android:name="id.bachtiar.ceila.ACTION_DISMISS_TX" />
+            </intent-filter>
+        </receiver>
 
         <!-- flutter_local_notifications: show scheduled reminders, restore
              them after a reboot or app update, and handle the

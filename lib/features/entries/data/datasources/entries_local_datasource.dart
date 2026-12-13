@@ -16,5 +16,7 @@ class EntriesLocalDataSource {
 
   Future<int> setTaskDone(int id, bool done) => db.setTaskDone(id, done);
 
+  Future<Entry?> completeTask(int id) => db.completeTask(id);
+
   Future<int> getDefaultVehicleId() async => (await db.getDefaultVehicle()).id;
 }

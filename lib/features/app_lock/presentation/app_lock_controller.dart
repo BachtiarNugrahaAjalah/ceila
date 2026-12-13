@@ -17,6 +17,7 @@ class AppLockController extends ChangeNotifier {
   bool _locked = false;
   bool _authenticating = false;
   bool _promptPending = false;
+  int _suppressLockDepth = 0;
   String? _message;
 
   AppLockController(
@@ -40,9 +41,22 @@ class AppLockController extends ChangeNotifier {
 
   /// Called when the app is hidden or paused.
   void onAppHidden() {
-    if (!_enabled || _locked || _authenticating) return;
+    if (!_enabled || _locked || _authenticating || _suppressLockDepth > 0) {
+      return;
+    }
     _lock();
     notifyListeners();
+  }
+
+  /// Runs an external system flow (file picker, share sheet, permission
+  /// screen) without re-locking the app while that system UI is open.
+  Future<T> runWithoutLocking<T>(Future<T> Function() action) async {
+    _suppressLockDepth++;
+    try {
+      return await action();
+    } finally {
+      _suppressLockDepth--;
+    }
   }
 
   /// Shows the system prompt once after the app locks, so a cancelled prompt

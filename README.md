@@ -12,7 +12,7 @@ Target: Android 10 ke atas (minSdk 29).
 - Plugin platform: `flutter_overlay_window` (floating icon), `flutter_local_notifications` dan `android_alarm_manager_plus` (pengingat), `local_auth` (kunci aplikasi)
 
 ## Struktur
-- `lib/core/` — database, DI, error, usecase
+- `lib/core/` — database, DI, usecase, utils
 - `lib/features/entries/` — daftar, form, filter, dan pencarian catatan
 - `lib/features/finance/` — ringkasan pemasukan, pengeluaran, dan saldo per periode
 - `lib/features/vehicles/` — kendaraan, kilometer, dan kendaraan default

@@ -5,7 +5,3 @@ abstract class UseCase<T, P> {
 abstract class StreamUseCase<T, P> {
   Stream<T> call(P params);
 }
-
-class NoParams {
-  const NoParams();
-}

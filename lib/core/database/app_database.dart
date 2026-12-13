@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:flutter/foundation.dart';
 
+import '../utils/recurrence.dart';
 import 'tables.dart';
 
 part 'app_database.g.dart';
@@ -58,8 +59,12 @@ class AppDatabase extends _$AppDatabase {
 
     final text = query?.trim() ?? '';
     if (text.isNotEmpty) {
-      final like = '%$text%';
-      q.where((t) => t.title.like(like) | t.note.like(like));
+      final needle = text.toLowerCase();
+      q.where(
+        (t) =>
+            t.title.lower().contains(needle) |
+            (t.note.isNotNull() & t.note.lower().contains(needle)),
+      );
     }
 
     return q.watch();
@@ -78,14 +83,57 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  /// Unfinished tasks whose due date is before [now].
+  /// Marks a task done and, if it is an unfinished recurring task with a due
+  /// date and recurrence rule, inserts the next occurrence atomically.
+  ///
+  /// Returns the newly created recurring [Entry], or `null` if none was
+  /// spawned.
+  Future<Entry?> completeTask(int id) {
+    return transaction(() async {
+      final existing = await (select(entries)
+            ..where((t) => t.id.equals(id)))
+          .getSingleOrNull();
+      if (existing == null) return null;
+      final wasDone = existing.isDone;
+      await (update(entries)..where((t) => t.id.equals(id))).write(
+        const EntriesCompanion(isDone: Value(true)),
+      );
+      if (wasDone ||
+          existing.type != EntryType.task ||
+          existing.reminderMode != ReminderMode.recurringTask ||
+          existing.recurrenceRule == null ||
+          existing.dueDate == null) {
+        return null;
+      }
+      final nextDue = nextRecurrenceDate(
+        existing.dueDate!,
+        existing.recurrenceRule!,
+      );
+      final nextId = await into(entries).insert(
+        EntriesCompanion.insert(
+          type: EntryType.task,
+          title: existing.title,
+          note: Value(existing.note),
+          dueDate: Value(nextDue),
+          reminderMode: const Value(ReminderMode.recurringTask),
+          recurrenceRule: Value(existing.recurrenceRule),
+        ),
+      );
+      return (select(entries)..where((t) => t.id.equals(nextId))).getSingle();
+    });
+  }
+
+  /// Unfinished tasks whose due date is before [now] and whose reminder mode
+  /// repeats hourly (default / [ReminderMode.repeatReminder]).
   Future<List<Entry>> getOverdueTasks(DateTime now) {
     final q = select(entries)
       ..where(
         (t) =>
             t.type.equalsValue(EntryType.task) &
             t.isDone.equals(false) &
-            t.dueDate.isSmallerThanValue(now),
+            t.dueDate.isSmallerThanValue(now) &
+            (t.reminderMode.isNull() |
+                t.reminderMode.equalsValue(ReminderMode.repeatReminder)),
       )
       ..orderBy([(t) => OrderingTerm.asc(t.dueDate)]);
     return q.get();

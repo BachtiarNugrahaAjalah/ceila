@@ -45,6 +45,36 @@ class EntryEntity extends Equatable {
       dueDate != null &&
       dueDate!.isBefore(DateTime.now());
 
+  /// Whether a maintenance entry is due by date or by [vehicleCurrentKm].
+  bool isMaintenanceDue({int? vehicleCurrentKm, DateTime? now}) {
+    if (type != EntryKind.maintenance || isDone) return false;
+    final current = now ?? DateTime.now();
+    final dateDue = dueDate != null && !dueDate!.isAfter(current);
+    final kmDue =
+        nextKm != null &&
+        vehicleCurrentKm != null &&
+        vehicleCurrentKm >= nextKm!;
+    return dateDue || kmDue;
+  }
+
+  /// Whether a maintenance entry is approaching its due date (within 7 days)
+  /// or target km (within 500 km), without yet being overdue.
+  bool isMaintenanceApproaching({int? vehicleCurrentKm, DateTime? now}) {
+    if (type != EntryKind.maintenance || isDone) return false;
+    final current = now ?? DateTime.now();
+    if (isMaintenanceDue(vehicleCurrentKm: vehicleCurrentKm, now: current)) {
+      return false;
+    }
+    final dateSoon =
+        dueDate != null &&
+        dueDate!.difference(current) <= const Duration(days: 7);
+    final kmSoon =
+        nextKm != null &&
+        vehicleCurrentKm != null &&
+        (nextKm! - vehicleCurrentKm) <= 500;
+    return dateSoon || kmSoon;
+  }
+
   EntryEntity copyWith({
     int? id,
     EntryKind? type,

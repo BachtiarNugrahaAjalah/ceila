@@ -130,6 +130,39 @@ void main() {
       expect(controller.isEnabled, isTrue);
       expect(await settings.getAppLockEnabled(), isTrue);
     });
+
+    test('does not lock during runWithoutLocking, then resumes locking', () async {
+      final controller = await createController(enabled: true);
+      auth.willSucceed();
+      await controller.promptIfNeeded();
+      expect(controller.isLocked, isFalse);
+
+      await controller.runWithoutLocking(() async {
+        controller.onAppHidden();
+        expect(controller.isLocked, isFalse);
+      });
+
+      controller.onAppHidden();
+      expect(controller.isLocked, isTrue);
+    });
+
+    test('resumes locking even if runWithoutLocking throws', () async {
+      final controller = await createController(enabled: true);
+      auth.willSucceed();
+      await controller.promptIfNeeded();
+
+      await expectLater(
+        controller.runWithoutLocking<void>(() async {
+          controller.onAppHidden();
+          expect(controller.isLocked, isFalse);
+          throw StateError('picker failed');
+        }),
+        throwsStateError,
+      );
+
+      controller.onAppHidden();
+      expect(controller.isLocked, isTrue);
+    });
   });
 
   group('AppLockGate', () {

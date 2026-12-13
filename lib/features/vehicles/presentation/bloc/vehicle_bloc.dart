@@ -1,67 +1,91 @@
 import 'dart:async';
-import 'dart:collection';
 
-import 'package:drift/drift.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../../core/database/app_database.dart';
+import '../../../settings/data/settings_repository.dart';
+import '../../domain/entities/vehicle_entity.dart';
+import '../../domain/repositories/vehicles_repository.dart';
 import 'vehicle_event_state.dart';
 
 class VehicleBloc extends Bloc<VehicleEvent, VehicleState> {
-  final AppDatabase _db;
-  StreamSubscription<dynamic>? _sub;
+  final VehiclesRepository _repository;
+  final SettingsRepository? _settings;
+  StreamSubscription<List<VehicleEntity>>? _sub;
 
-  VehicleBloc(this._db) : super(const VehicleState()) {
+  VehicleBloc(this._repository, [this._settings])
+    : super(const VehicleState()) {
     on<VehiclesStarted>(_onStarted);
     on<VehicleAddRequested>(_onAdd);
     on<VehicleUpdateKmRequested>(_onUpdateKm);
     on<VehicleDeleteRequested>(_onDelete);
     on<VehicleSetDefaultRequested>(_onSetDefault);
     on<VehiclesLoaded>(_onLoaded);
+    on<VehiclesLoadFailed>(_onLoadFailed);
   }
 
-  Future<void> _onStarted(VehiclesStarted event, Emitter<VehicleState> emit) async {
-    emit(state.copyWith(loading: true));
-    _sub?.cancel();
-    _sub = _db
-        .select(_db.vehicles)
-        .watch()
-        .map((rows) => rows
-            .map((v) => VehicleItem(
-                  id: v.id,
-                  name: v.name,
-                  currentKm: v.currentKm,
-                  isDefault: v.isDefault,
-                ))
-            .toList())
-        .listen((items) => add(VehiclesLoaded(items)));
+  Future<void> _onStarted(
+    VehiclesStarted event,
+    Emitter<VehicleState> emit,
+  ) async {
+    emit(state.copyWith(loading: true, clearError: true));
+    await _sub?.cancel();
+    _sub = _repository.watchVehicles().listen(
+      (items) => add(VehiclesLoaded(items)),
+      onError: (Object error, StackTrace stackTrace) {
+        addError(error, stackTrace);
+        add(const VehiclesLoadFailed());
+      },
+    );
   }
 
   void _onLoaded(VehiclesLoaded event, Emitter<VehicleState> emit) {
-    final def = event.vehicles
-        .where((v) => v.isDefault)
-        .map((v) => v.id)
-        .firstOrNull;
-    emit(state.copyWith(
-      vehicles: event.vehicles,
-      selectedId: def,
-      loading: false,
-    ));
+    int? defaultId;
+    for (final v in event.vehicles) {
+      if (v.isDefault) {
+        defaultId = v.id;
+        break;
+      }
+    }
+    emit(
+      state.copyWith(
+        vehicles: event.vehicles,
+        selectedId: defaultId,
+        loading: false,
+        clearError: true,
+      ),
+    );
   }
 
-  Future<void> _onAdd(VehicleAddRequested event, Emitter<VehicleState> emit) async {
-    await _db.into(_db.vehicles).insert(
-          VehiclesCompanion.insert(name: event.name),
-        );
+  void _onLoadFailed(VehiclesLoadFailed event, Emitter<VehicleState> emit) {
+    emit(
+      state.copyWith(
+        loading: false,
+        error: 'Data kendaraan tidak dapat dimuat. Coba lagi.',
+      ),
+    );
+  }
+
+  Future<void> _onAdd(
+    VehicleAddRequested event,
+    Emitter<VehicleState> emit,
+  ) async {
+    try {
+      await _repository.addVehicle(event.name);
+    } on Object catch (error, stackTrace) {
+      addError(error, stackTrace);
+    }
   }
 
   Future<void> _onUpdateKm(
     VehicleUpdateKmRequested event,
     Emitter<VehicleState> emit,
   ) async {
-    await (_db.update(_db.vehicles)
-          ..where((t) => t.id.equals(event.vehicleId)))
-        .write(VehiclesCompanion(currentKm: Value(event.newKm)));
+    try {
+      await _repository.updateKm(event.vehicleId, event.newKm);
+      await _settings?.setLastKmUpdatedAt(DateTime.now());
+    } on Object catch (error, stackTrace) {
+      addError(error, stackTrace);
+    }
   }
 
   Future<void> _onDelete(
@@ -69,7 +93,7 @@ class VehicleBloc extends Bloc<VehicleEvent, VehicleState> {
     Emitter<VehicleState> emit,
   ) async {
     try {
-      await _db.deleteVehicle(event.vehicleId);
+      await _repository.deleteVehicle(event.vehicleId);
     } on Object catch (error, stackTrace) {
       // The page only offers deleting non-default vehicles; report anything
       // unexpected instead of crashing the event handler.
@@ -81,14 +105,11 @@ class VehicleBloc extends Bloc<VehicleEvent, VehicleState> {
     VehicleSetDefaultRequested event,
     Emitter<VehicleState> emit,
   ) async {
-    await _db.transaction(() async {
-      await (_db.update(_db.vehicles)
-            ..where((t) => t.isDefault.equals(true)))
-          .write(const VehiclesCompanion(isDefault: Value(false)));
-      await (_db.update(_db.vehicles)
-            ..where((t) => t.id.equals(event.vehicleId)))
-          .write(const VehiclesCompanion(isDefault: Value(true)));
-    });
+    try {
+      await _repository.setDefault(event.vehicleId);
+    } on Object catch (error, stackTrace) {
+      addError(error, stackTrace);
+    }
   }
 
   @override
