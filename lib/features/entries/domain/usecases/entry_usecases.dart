@@ -36,11 +36,11 @@ class DeleteEntry extends UseCase<void, int> {
   Future<void> call(int params) => repository.deleteEntry(params);
 }
 
-class SetTaskDone extends UseCase<void, ({int id, bool done})> {
+class SetTaskDone extends UseCase<EntryEntity?, ({int id, bool done})> {
   final EntriesRepository repository;
   SetTaskDone(this.repository);
 
   @override
-  Future<void> call(({int id, bool done}) params) =>
+  Future<EntryEntity?> call(({int id, bool done}) params) =>
       repository.setTaskDone(params.id, params.done);
 }

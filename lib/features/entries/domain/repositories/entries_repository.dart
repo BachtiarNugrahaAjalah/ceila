@@ -11,5 +11,5 @@ abstract class EntriesRepository {
   Future<int> addEntry(EntryEntity entry);
   Future<void> updateEntry(EntryEntity entry);
   Future<void> deleteEntry(int id);
-  Future<void> setTaskDone(int id, bool done);
+  Future<EntryEntity?> setTaskDone(int id, bool done);
 }

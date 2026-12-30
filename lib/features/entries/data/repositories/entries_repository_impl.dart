@@ -34,7 +34,14 @@ class EntriesRepositoryImpl implements EntriesRepository {
   Future<void> deleteEntry(int id) => local.deleteEntry(id);
 
   @override
-  Future<void> setTaskDone(int id, bool done) => local.setTaskDone(id, done);
+  Future<EntryEntity?> setTaskDone(int id, bool done) async {
+    if (!done) {
+      await local.setTaskDone(id, false);
+      return null;
+    }
+    final next = await local.completeTask(id);
+    return next == null ? null : entryFromRow(next);
+  }
 
   Future<EntryEntity> _withDefaultVehicle(EntryEntity entry) async {
     if (entry.type != EntryKind.maintenance || entry.vehicleId != null) {

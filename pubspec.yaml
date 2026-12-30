@@ -1,5 +1,5 @@
 name: ceila
-description: "A new Flutter project."
+description: "Aplikasi Android offline untuk mencatat tugas, keuangan, dan perawatan kendaraan."
 publish_to: 'none'
 version: 0.1.0+1
 
@@ -9,8 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  drift: ^2.26.0
-  drift_flutter: ^0.2.4
+  drift: ^2.36.0
+  drift_flutter: ^0.3.1
   flutter_bloc: ^9.1.0
   equatable: ^2.0.7
   get_it: ^8.0.3
@@ -24,15 +24,15 @@ dependencies:
   local_auth: ^2.3.0
   share_plus: ^10.1.4
   file_picker: ^10.3.10
+  android_alarm_manager_plus: ^5.1.2
 
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  build_runner: ^2.4.15
-  drift_dev: ^2.26.0
-  bloc_test: ^10.0.0
+  build_runner: ^2.17.2
+  drift_dev: ^2.36.0
   mocktail: ^1.0.4
 
 flutter:

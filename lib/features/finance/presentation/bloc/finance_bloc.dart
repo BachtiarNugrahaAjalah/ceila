@@ -9,47 +9,60 @@ import 'finance_event_state.dart';
 class FinanceSummaryBloc
     extends Bloc<FinanceSummaryEvent, FinanceSummaryState> {
   final EntriesRepository _repository;
-  StreamSubscription<dynamic>? _sub;
+  final DateTime Function() _now;
+  StreamSubscription<List<EntryEntity>>? _sub;
 
-  FinanceSummaryBloc(this._repository) : super(const FinanceSummaryState()) {
+  FinanceSummaryBloc(this._repository, {DateTime Function()? now})
+    : _now = now ?? DateTime.now,
+      super(const FinanceSummaryState()) {
     on<FinanceSummaryStarted>(_onStarted);
     on<FinanceSummaryPeriodChanged>(_onPeriod);
     on<_FinanceCalculated>(_onCalculated);
+    on<_FinanceLoadFailed>(_onLoadFailed);
   }
 
   Future<void> _onStarted(
     FinanceSummaryStarted event,
     Emitter<FinanceSummaryState> emit,
   ) async {
-    emit(state.copyWith(loading: true));
-    _resubscribe();
+    emit(state.copyWith(loading: true, clearError: true));
+    await _resubscribe();
   }
 
   Future<void> _onPeriod(
     FinanceSummaryPeriodChanged event,
     Emitter<FinanceSummaryState> emit,
   ) async {
-    emit(state.copyWith(period: event.period, loading: true));
-    _resubscribe();
+    emit(state.copyWith(period: event.period, loading: true, clearError: true));
+    await _resubscribe();
   }
 
-  void _resubscribe() {
-    _sub?.cancel();
+  Future<void> _resubscribe() async {
+    await _sub?.cancel();
     _sub = _repository
-        .watchEntries(const WatchEntriesParams(
-          types: [EntryKind.income, EntryKind.expense],
-        ))
-        .listen((entries) {
-      final filtered =
-          entries.where((e) => _inPeriod(e.createdAt, state.period)).toList();
-      final income = filtered
-          .where((e) => e.type == EntryKind.income)
-          .fold<int>(0, (sum, e) => sum + (e.amount ?? 0));
-      final expense = filtered
-          .where((e) => e.type == EntryKind.expense)
-          .fold<int>(0, (sum, e) => sum + (e.amount ?? 0));
-      add(_FinanceCalculated(income, expense));
-    });
+        .watchEntries(
+          const WatchEntriesParams(
+            types: [EntryKind.income, EntryKind.expense],
+          ),
+        )
+        .listen(
+          (entries) {
+            final filtered = entries
+                .where((e) => _inPeriod(e.createdAt, state.period))
+                .toList();
+            final income = filtered
+                .where((e) => e.type == EntryKind.income)
+                .fold<int>(0, (sum, e) => sum + (e.amount ?? 0));
+            final expense = filtered
+                .where((e) => e.type == EntryKind.expense)
+                .fold<int>(0, (sum, e) => sum + (e.amount ?? 0));
+            add(_FinanceCalculated(income, expense));
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            addError(error, stackTrace);
+            add(const _FinanceLoadFailed());
+          },
+        );
   }
 
   Future<void> _onCalculated(
@@ -62,12 +75,25 @@ class FinanceSummaryBloc
         totalExpense: event.expense,
         balance: event.income - event.expense,
         loading: false,
+        clearError: true,
+      ),
+    );
+  }
+
+  void _onLoadFailed(
+    _FinanceLoadFailed event,
+    Emitter<FinanceSummaryState> emit,
+  ) {
+    emit(
+      state.copyWith(
+        loading: false,
+        error: 'Ringkasan keuangan tidak dapat dimuat. Coba lagi.',
       ),
     );
   }
 
   bool _inPeriod(DateTime created, FinancePeriod p) {
-    final now = DateTime.now();
+    final now = _now();
     switch (p) {
       case FinancePeriod.today:
         return created.year == now.year &&
@@ -96,4 +122,8 @@ class _FinanceCalculated extends FinanceSummaryEvent {
   const _FinanceCalculated(this.income, this.expense);
   @override
   List<Object?> get props => [income, expense];
+}
+
+class _FinanceLoadFailed extends FinanceSummaryEvent {
+  const _FinanceLoadFailed();
 }

@@ -1,7 +1,9 @@
 import 'package:equatable/equatable.dart';
 
+import '../../domain/entities/vehicle_entity.dart';
+
 class VehicleState extends Equatable {
-  final List<VehicleItem> vehicles;
+  final List<VehicleEntity> vehicles;
   final int? selectedId;
   final bool loading;
   final String? error;
@@ -14,38 +16,22 @@ class VehicleState extends Equatable {
   });
 
   VehicleState copyWith({
-    List<VehicleItem>? vehicles,
+    List<VehicleEntity>? vehicles,
     int? selectedId,
     bool? loading,
     String? error,
+    bool clearError = false,
   }) {
     return VehicleState(
       vehicles: vehicles ?? this.vehicles,
       selectedId: selectedId ?? this.selectedId,
       loading: loading ?? this.loading,
-      error: error,
+      error: clearError ? null : error ?? this.error,
     );
   }
 
   @override
   List<Object?> get props => [vehicles, selectedId, loading, error];
-}
-
-class VehicleItem extends Equatable {
-  final int id;
-  final String name;
-  final int currentKm;
-  final bool isDefault;
-
-  const VehicleItem({
-    required this.id,
-    required this.name,
-    required this.currentKm,
-    required this.isDefault,
-  });
-
-  @override
-  List<Object?> get props => [id, name, currentKm, isDefault];
 }
 
 abstract class VehicleEvent extends Equatable {
@@ -88,8 +74,12 @@ class VehicleSetDefaultRequested extends VehicleEvent {
 }
 
 class VehiclesLoaded extends VehicleEvent {
-  final List<VehicleItem> vehicles;
+  final List<VehicleEntity> vehicles;
   const VehiclesLoaded(this.vehicles);
   @override
   List<Object?> get props => [vehicles];
+}
+
+class VehiclesLoadFailed extends VehicleEvent {
+  const VehiclesLoadFailed();
 }

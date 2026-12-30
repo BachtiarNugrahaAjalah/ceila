@@ -1,9 +1,5 @@
 import '../entities/vehicle_entity.dart';
 
-class WatchVehiclesParams {
-  const WatchVehiclesParams();
-}
-
 abstract class VehiclesRepository {
   Stream<List<VehicleEntity>> watchVehicles();
   Future<void> addVehicle(String name);

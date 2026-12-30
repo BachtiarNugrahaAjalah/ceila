@@ -4,9 +4,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
-import 'package:intl/intl.dart';
 
+import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/formatters.dart';
 import '../../entries/domain/entities/entry_entity.dart';
+import '../../entries/presentation/widgets/entry_form_sheet.dart'
+    show expenseCategoryPresets, incomeCategoryPresets;
 
 class QuickAddOverlay extends StatefulWidget {
   const QuickAddOverlay({super.key});
@@ -16,8 +19,10 @@ class QuickAddOverlay extends StatefulWidget {
 }
 
 class _QuickAddOverlayState extends State<QuickAddOverlay> {
-  static const _bubbleSize = 76;
+  static const _bubbleSize = 80;
+  static const _bubbleDiameter = 52.0;
   static const _overlayChannel = MethodChannel('x-slayer/overlay');
+  static const _controlChannel = MethodChannel('ceila/overlay_control');
 
   final _form = GlobalKey<FormState>();
   final _title = TextEditingController();
@@ -32,6 +37,8 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
   bool _sending = false;
   bool _loadingTasks = false;
   bool _transitioning = false;
+  bool _tucked = false;
+  bool _inDismissZone = false;
   String? _status;
   Timer? _responseTimeout;
   List<_OverlayTask> _tasks = const [];
@@ -44,10 +51,41 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
   void initState() {
     super.initState();
     _messages = FlutterOverlayWindow.overlayListener.listen(_handleMessage);
+    _controlChannel.setMethodCallHandler(_handleControlCall);
+    unawaited(_requestScreenSize());
+  }
+
+  Future<void> _handleControlCall(MethodCall call) async {
+    if (!mounted) return;
+    switch (call.method) {
+      case 'tuck_changed':
+        final args = call.arguments;
+        final tucked = args is Map && args['tucked'] == true;
+        if (_tucked != tucked) {
+          setState(() => _tucked = tucked);
+        }
+        return;
+      case 'dismiss_zone':
+        final args = call.arguments;
+        final inZone = args is Map && args['inZone'] == true;
+        if (_inDismissZone != inZone) {
+          setState(() => _inDismissZone = inZone);
+        }
+        return;
+    }
+  }
+
+  Future<void> _requestScreenSize() async {
+    try {
+      await FlutterOverlayWindow.shareData({'action': 'request_screen_size'});
+    } on PlatformException {
+      // Fallback display metrics are read directly in _openMenu if needed.
+    }
   }
 
   @override
   void dispose() {
+    _controlChannel.setMethodCallHandler(null);
     _messages?.cancel();
     _responseTimeout?.cancel();
     _title.dispose();
@@ -66,7 +104,7 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
     if (_page == _OverlayPage.bubble) {
       return Material(
         color: Colors.transparent,
-        child: Align(alignment: Alignment.bottomRight, child: _buildBubble()),
+        child: Center(child: _buildBubble()),
       );
     }
 
@@ -96,16 +134,79 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
   }
 
   Widget _buildBubble() {
-    return Material(
-      color: Colors.teal,
-      shape: const CircleBorder(),
-      elevation: 8,
-      child: IconButton(
-        tooltip: 'Buka menu Ceila',
-        onPressed: _openMenu,
-        icon: const Icon(Icons.apps_rounded, color: Colors.white, size: 32),
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final animDuration = reducedMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
+    final bgColor = _inDismissZone
+        ? CeilaColors.light.expense.fg
+        : CeilaTheme.brandPrimaryLight;
+
+    // Centered inside the 80x80dp overlay window, leaving 14dp transparent
+    // padding on every side so the drop shadow never clips at window bounds.
+    return AnimatedOpacity(
+      opacity: _inDismissZone ? 1.0 : (_tucked ? 0.55 : 1.0),
+      duration: animDuration,
+      child: AnimatedScale(
+        scale: _inDismissZone ? 1.08 : 1.0,
+        duration: animDuration,
+        child: AnimatedContainer(
+          duration: animDuration,
+          width: _bubbleDiameter,
+          height: _bubbleDiameter,
+          decoration: BoxDecoration(
+            color: bgColor,
+            shape: BoxShape.circle,
+            border: Border.all(color: const Color(0x38FFFFFF), width: 1.2),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x45000000),
+                blurRadius: 8,
+                offset: Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: _onBubbleTapped,
+              child: Tooltip(
+                message: _inDismissZone
+                    ? 'Lepas untuk menutup bubble'
+                    : (_tucked ? 'Tampilkan Ceila' : 'Buka menu Ceila'),
+                child: Center(
+                  child: Icon(
+                    _inDismissZone ? Icons.close_rounded : Icons.apps_rounded,
+                    color: Colors.white,
+                    size: 26,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
+  }
+
+  Future<void> _onBubbleTapped() async {
+    if (_tucked) {
+      await _wakeBubble();
+      return;
+    }
+    await _openMenu();
+  }
+
+  Future<void> _wakeBubble() async {
+    try {
+      await _controlChannel.invokeMethod<bool>('wakeBubble');
+      if (mounted) setState(() => _tucked = false);
+    } on PlatformException {
+      if (mounted) setState(() => _tucked = false);
+    } on MissingPluginException {
+      if (mounted) setState(() => _tucked = false);
+    }
   }
 
   Widget _buildCurrentPanel(BuildContext context) => switch (_page) {
@@ -118,20 +219,29 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
   Widget _buildPanel(BuildContext context, Widget child) {
     final screenWidth = _screenWidth ?? 360;
     final screenHeight = _screenHeight ?? 800;
+    final colors = CeilaColors.of(context);
     return Container(
-      width: math.min(320, screenWidth - 24),
-      constraints: BoxConstraints(maxHeight: screenHeight - 24),
-      padding: const EdgeInsets.all(14),
+      width: math.min(332, screenWidth - 28),
+      constraints: BoxConstraints(maxHeight: screenHeight - 40),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(20),
-        boxShadow: const [BoxShadow(blurRadius: 16, color: Colors.black26)],
+        border: Border.all(color: colors.border),
+        boxShadow: const [
+          BoxShadow(
+            blurRadius: 20,
+            offset: Offset(0, 6),
+            color: Color(0x33000000),
+          ),
+        ],
       ),
       child: child,
     );
   }
 
   Widget _buildMenu(BuildContext context) {
+    final colors = CeilaColors.of(context);
     return _buildPanel(
       context,
       SingleChildScrollView(
@@ -141,16 +251,17 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
           children: [
             Row(
               children: [
-                const CircleAvatar(
-                  backgroundColor: Colors.teal,
-                  foregroundColor: Colors.white,
-                  child: Icon(Icons.apps_rounded),
+                CeilaIconBadge(
+                  icon: Icons.apps_rounded,
+                  tone: colors.task,
+                  size: 38,
+                  iconSize: 20,
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Ceila',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
                 IconButton(
@@ -160,19 +271,41 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
                 ),
               ],
             ),
+            const SizedBox(height: 8),
             const Divider(),
+            const SizedBox(height: 4),
             ListTile(
-              leading: const Icon(Icons.add_circle_outline),
-              title: const Text('Quick-add'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: CeilaIconBadge(
+                icon: Icons.add_rounded,
+                tone: colors.task,
+                size: 36,
+                iconSize: 20,
+              ),
+              title: const Text('Catat cepat'),
+              subtitle: const Text('Tugas, keuangan, atau servis'),
               onTap: _openQuickAdd,
             ),
             ListTile(
-              leading: const Icon(Icons.checklist),
-              title: const Text('List tugas'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: CeilaIconBadge(
+                icon: Icons.checklist_rounded,
+                tone: colors.income,
+                size: 36,
+                iconSize: 19,
+              ),
+              title: const Text('Daftar tugas'),
+              subtitle: const Text('Tandai tugas yang sudah selesai'),
               onTap: _openTasks,
             ),
             ListTile(
-              leading: const Icon(Icons.power_settings_new),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: CeilaIconBadge(
+                icon: Icons.power_settings_new_rounded,
+                tone: colors.expense,
+                size: 36,
+                iconSize: 19,
+              ),
               title: const Text('Matikan bubble'),
               onTap: _stopBubble,
             ),
@@ -209,6 +342,7 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
               ),
               DropdownButtonFormField<EntryKind>(
                 initialValue: _type,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Tipe'),
                 items: EntryKind.values
                     .map(
@@ -236,13 +370,31 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: const InputDecoration(labelText: 'Nominal (Rp)'),
-                  validator: (value) => value == null || value.isEmpty
-                      ? 'Nominal wajib diisi'
-                      : null,
+                  validator: _validateRequiredInt,
                 ),
                 TextFormField(
                   controller: _category,
                   decoration: const InputDecoration(labelText: 'Kategori'),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final preset
+                        in _type == EntryKind.income
+                            ? incomeCategoryPresets
+                            : expenseCategoryPresets)
+                      ChoiceChip(
+                        label: Text(preset),
+                        visualDensity: VisualDensity.compact,
+                        selected: _category.text.trim() == preset,
+                        onSelected: (_) => setState(() {
+                          _category.text = preset;
+                        }),
+                      ),
+                  ],
                 ),
               ],
               if (_type == EntryKind.task || _type == EntryKind.maintenance)
@@ -251,9 +403,20 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
                   title: Text(
                     _dueDate == null
                         ? 'Tambah tenggat (opsional)'
-                        : DateFormat('d MMM, HH:mm').format(_dueDate!),
+                        : formatDateTime(_dueDate!, includeYear: false),
                   ),
-                  trailing: const Icon(Icons.calendar_today),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_dueDate != null)
+                        IconButton(
+                          tooltip: 'Hapus tanggal',
+                          icon: const Icon(Icons.clear),
+                          onPressed: () => setState(() => _dueDate = null),
+                        ),
+                      const Icon(Icons.calendar_today),
+                    ],
+                  ),
                   onTap: () => _pickDueDate(context),
                 ),
               if (_type == EntryKind.maintenance) ...[
@@ -264,6 +427,7 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
                   decoration: const InputDecoration(
                     labelText: 'Kilometer saat ini',
                   ),
+                  validator: _validateOptionalInt,
                 ),
                 TextFormField(
                   controller: _nextKm,
@@ -272,6 +436,7 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
                   decoration: const InputDecoration(
                     labelText: 'Servis berikutnya (km)',
                   ),
+                  validator: _validateOptionalInt,
                 ),
               ],
               TextFormField(
@@ -299,6 +464,7 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
   }
 
   Widget _buildTasks(BuildContext context) {
+    final colors = CeilaColors.of(context);
     return _buildPanel(
       context,
       SingleChildScrollView(
@@ -308,10 +474,10 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
           children: [
             Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'List tugas',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                    'Daftar tugas',
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
                 IconButton(
@@ -323,9 +489,18 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
             ),
             const Divider(),
             if (_loadingTasks)
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Center(child: CircularProgressIndicator()),
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    const CircularProgressIndicator(),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Memuat tugas...',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
               )
             else if (_status != null)
               Padding(
@@ -333,32 +508,50 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
                 child: Text(_status!),
               )
             else if (_tasks.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text('Tidak ada tugas yang belum selesai.'),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  'Tidak ada tugas yang belum selesai.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               )
             else
-              ..._tasks.map(
-                (task) => ListTile(
+              ..._tasks.map((task) {
+                final isOverdue =
+                    task.dueDate != null &&
+                    task.dueDate!.isBefore(DateTime.now());
+                return ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: Text(
                     task.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: isOverdue ? colors.expense.fg : colors.textPrimary,
+                    ),
                   ),
                   subtitle: task.dueDate == null
                       ? null
                       : Text(
-                          '${task.dueDate!.isBefore(DateTime.now()) ? 'Terlambat · ' : ''}${DateFormat('d MMM, HH:mm').format(task.dueDate!)}',
+                          '${isOverdue ? 'Terlambat • ' : ''}${formatDateTime(task.dueDate!, includeYear: false)}',
+                          style: TextStyle(
+                            color: isOverdue
+                                ? colors.expense.fg
+                                : colors.textSecondary,
+                          ),
                         ),
                   trailing: IconButton(
                     tooltip: 'Tandai selesai',
-                    icon: const Icon(Icons.check_circle_outline),
+                    icon: Icon(
+                      Icons.check_circle_outline,
+                      color: colors.task.fg,
+                    ),
                     onPressed: () => _completeTask(task.id),
                   ),
-                ),
-              ),
+                );
+              }),
           ],
         ),
       ),
@@ -367,24 +560,34 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
 
   Future<void> _openMenu() async {
     if (_transitioning) return;
-    final width = _screenWidth;
-    final height = _screenHeight;
-    if (width == null || height == null) return;
+    final size = _resolveScreenSize();
+    if (size == null) return;
+    final (:width, :height) = size;
     setState(() => _transitioning = true);
+    // Commit one clean transparent frame before resizing the Android window so
+    // the 80x80 bubble texture never stretches across the full screen.
+    await _waitForNextFrame();
+    if (!mounted) return;
     try {
-      _bubblePosition = await FlutterOverlayWindow.getOverlayPosition();
-      await _moveOverlay(const OverlayPosition(0, 0));
-      await FlutterOverlayWindow.resizeOverlay(
-        width.round(),
-        height.round(),
-        false,
-      );
+      final expanded = await _tryAtomicExpand();
+      if (!expanded) {
+        _bubblePosition = await FlutterOverlayWindow.getOverlayPosition();
+        await _moveOverlay(const OverlayPosition(0, 0));
+        await FlutterOverlayWindow.resizeOverlay(
+          width.round(),
+          height.round(),
+          false,
+        );
+      }
       await FlutterOverlayWindow.updateFlag(OverlayFlag.defaultFlag);
+      await _waitForNextFrame();
       if (!mounted) return;
       setState(() {
         _page = _OverlayPage.menu;
         _transitioning = false;
       });
+    } on PlatformException {
+      if (mounted) setState(() => _transitioning = false);
     } finally {
       if (mounted && _transitioning) {
         setState(() => _transitioning = false);
@@ -392,8 +595,29 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
     }
   }
 
+  Future<bool> _tryAtomicExpand() async {
+    try {
+      final raw = await _controlChannel.invokeMapMethod<String, dynamic>(
+        'expandFullScreen',
+      );
+      if (raw == null) return false;
+      final x = raw['x'];
+      final y = raw['y'];
+      if (x is num && y is num) {
+        _bubblePosition = OverlayPosition(x.toDouble(), y.toDouble());
+      }
+      return true;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   Future<void> _openQuickAdd() async {
-    await FlutterOverlayWindow.updateFlag(OverlayFlag.focusPointer);
+    try {
+      await FlutterOverlayWindow.updateFlag(OverlayFlag.focusPointer);
+    } on PlatformException {
+      return;
+    }
     if (!mounted) return;
     setState(() {
       _page = _OverlayPage.quickAdd;
@@ -403,7 +627,11 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
 
   Future<void> _backToMenu() async {
     FocusManager.instance.primaryFocus?.unfocus();
-    await FlutterOverlayWindow.updateFlag(OverlayFlag.defaultFlag);
+    try {
+      await FlutterOverlayWindow.updateFlag(OverlayFlag.defaultFlag);
+    } on PlatformException {
+      // Continue returning to menu UI even if flag update fails.
+    }
     if (!mounted) return;
     setState(() => _page = _OverlayPage.menu);
   }
@@ -412,23 +640,79 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
     if (_transitioning) return;
     setState(() => _transitioning = true);
     FocusManager.instance.primaryFocus?.unfocus();
+    await _waitForNextFrame();
+    if (!mounted) return;
     try {
       await FlutterOverlayWindow.updateFlag(OverlayFlag.defaultFlag);
-      await FlutterOverlayWindow.resizeOverlay(_bubbleSize, _bubbleSize, true);
-      final position = _bubblePosition;
-      if (position != null) {
-        await _moveOverlay(position);
+      final snapped = _snappedBubblePosition();
+      final collapsed = await _tryAtomicCollapse(snapped);
+      if (!collapsed) {
+        await FlutterOverlayWindow.resizeOverlay(
+          _bubbleSize,
+          _bubbleSize,
+          true,
+        );
+        if (snapped != null) {
+          await _moveOverlay(snapped);
+        }
       }
+      await _waitForNextFrame();
       if (!mounted) return;
       setState(() {
         _page = _OverlayPage.bubble;
         _transitioning = false;
       });
+    } on PlatformException {
+      if (mounted) {
+        setState(() {
+          _page = _OverlayPage.bubble;
+          _transitioning = false;
+        });
+      }
     } finally {
       if (mounted && _transitioning) {
         setState(() => _transitioning = false);
       }
     }
+  }
+
+  Future<void> _waitForNextFrame() {
+    final completer = Completer<void>();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!completer.isCompleted) completer.complete();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+    return completer.future.timeout(
+      const Duration(milliseconds: 50),
+      onTimeout: () {},
+    );
+  }
+
+  Future<bool> _tryAtomicCollapse(OverlayPosition? target) async {
+    if (target == null) return false;
+    try {
+      final ok = await _controlChannel.invokeMethod<bool>('collapseToBubble', {
+        'sizeDp': _bubbleSize,
+        'x': target.x.round(),
+        'y': target.y.round(),
+      });
+      return ok == true;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  OverlayPosition? _snappedBubblePosition() {
+    final position = _bubblePosition;
+    if (position == null) return null;
+    final width = _screenWidth;
+    final height = _screenHeight;
+    if (width == null || height == null) return position;
+    final maxX = math.max(0.0, width - _bubbleSize);
+    final maxY = math.max(0.0, height - _bubbleSize);
+    final snappedX = (position.x + _bubbleSize / 2) <= width / 2 ? 0.0 : maxX;
+    final clampedY = position.y.clamp(0.0, maxY).toDouble();
+    return OverlayPosition(snappedX, clampedY);
   }
 
   Future<void> _moveOverlay(OverlayPosition position) async {
@@ -489,8 +773,75 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
     }
   }
 
+  ({double width, double height})? _resolveScreenSize() {
+    if (_screenWidth != null && _screenHeight != null) {
+      return (width: _screenWidth!, height: _screenHeight!);
+    }
+    final display = View.of(context).display;
+    final pixelRatio = display.devicePixelRatio;
+    if (display.size.isEmpty || pixelRatio <= 0) return null;
+    final width = display.size.width / pixelRatio;
+    final height = display.size.height / pixelRatio;
+    _screenWidth = width;
+    _screenHeight = height;
+    return (width: width, height: height);
+  }
+
   Future<void> _stopBubble() async {
-    await FlutterOverlayWindow.shareData({'action': 'stop_overlay'});
+    if (_transitioning) return;
+    _responseTimeout?.cancel();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _transitioning = true;
+      _sending = false;
+      _loadingTasks = false;
+      _status = null;
+    });
+    try {
+      final stopped = await _controlChannel.invokeMethod<bool>('stopSelf');
+      if (stopped == true) {
+        if (mounted) {
+          setState(() {
+            _page = _OverlayPage.bubble;
+            _transitioning = false;
+          });
+        }
+        return;
+      }
+    } on PlatformException {
+      // Fall through to legacy stop path below.
+    } on MissingPluginException {
+      // Fall through to legacy stop path below.
+    }
+
+    try {
+      await FlutterOverlayWindow.shareData({'action': 'stop_overlay'});
+    } on PlatformException {
+      await FlutterOverlayWindow.closeOverlay();
+    }
+    if (mounted) {
+      setState(() {
+        _page = _OverlayPage.bubble;
+        _transitioning = false;
+      });
+    }
+  }
+
+  void _resetToBubble({double? width, double? height}) {
+    _responseTimeout?.cancel();
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (!mounted) return;
+    setState(() {
+      _page = _OverlayPage.bubble;
+      _transitioning = false;
+      _sending = false;
+      _loadingTasks = false;
+      _tucked = false;
+      _inDismissZone = false;
+      _status = null;
+      if (width != null && width > 0) _screenWidth = width;
+      if (height != null && height > 0) _screenHeight = height;
+    });
   }
 
   Future<void> _pickDueDate(BuildContext context) async {
@@ -532,32 +883,61 @@ class _QuickAddOverlayState extends State<QuickAddOverlay> {
         _status = 'Catatan tidak dapat disimpan. Coba lagi.';
       });
     });
-    await FlutterOverlayWindow.shareData({
-      'action': 'add_entry',
-      'type': _type.name,
-      'title': _title.text.trim(),
-      'amount': _type == EntryKind.income || _type == EntryKind.expense
-          ? int.tryParse(_amount.text)
-          : null,
-      'category': _type == EntryKind.income || _type == EntryKind.expense
-          ? _category.text.trim()
-          : null,
-      'note': _note.text.trim(),
-      'dueDate': _type == EntryKind.task || _type == EntryKind.maintenance
-          ? _dueDate?.toIso8601String()
-          : null,
-      'odometerKm': _type == EntryKind.maintenance
-          ? int.tryParse(_odometer.text)
-          : null,
-      'nextKm': _type == EntryKind.maintenance
-          ? int.tryParse(_nextKm.text)
-          : null,
-    });
+    try {
+      await FlutterOverlayWindow.shareData({
+        'action': 'add_entry',
+        'type': _type.name,
+        'title': _title.text.trim(),
+        'amount': _type == EntryKind.income || _type == EntryKind.expense
+            ? int.tryParse(_amount.text)
+            : null,
+        'category': _type == EntryKind.income || _type == EntryKind.expense
+            ? _category.text.trim()
+            : null,
+        'note': _note.text.trim(),
+        'dueDate': _type == EntryKind.task || _type == EntryKind.maintenance
+            ? _dueDate?.toIso8601String()
+            : null,
+        'odometerKm': _type == EntryKind.maintenance
+            ? int.tryParse(_odometer.text)
+            : null,
+        'nextKm': _type == EntryKind.maintenance
+            ? int.tryParse(_nextKm.text)
+            : null,
+      });
+    } on PlatformException {
+      _responseTimeout?.cancel();
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _status = 'Catatan tidak dapat disimpan. Coba lagi.';
+      });
+    }
+  }
+
+  String? _validateRequiredInt(String? value) {
+    if (value == null || value.isEmpty) return 'Nominal wajib diisi';
+    if (int.tryParse(value) == null) return 'Nominal terlalu besar';
+    return null;
+  }
+
+  String? _validateOptionalInt(String? value) {
+    if (value == null || value.isEmpty) return null;
+    if (int.tryParse(value) == null) return 'Angka terlalu besar';
+    return null;
   }
 
   void _handleMessage(dynamic message) {
     if (message is! Map) return;
     switch (message['action']) {
+      case 'reset_bubble':
+        final width = message['width'];
+        final height = message['height'];
+        _resetToBubble(
+          width: width is num ? width.toDouble() : null,
+          height: height is num ? height.toDouble() : null,
+        );
+        return;
       case 'screen_size':
         final width = message['width'];
         final height = message['height'];
