@@ -14,13 +14,21 @@
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false">
         <service
-            android:name="flutter.overlay.window.flutter_overlay_window.OverlayService"
+            android:name=".BubbleService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Floating quick-add icon for personal task and finance entries" />
         </service>
+        <receiver
+            android:name=".BubbleBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".TransactionNotificationListenerService"

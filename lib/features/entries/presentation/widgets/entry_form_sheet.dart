@@ -10,6 +10,7 @@ import '../../../vehicles/presentation/bloc/vehicle_event_state.dart';
 import '../../domain/entities/entry_entity.dart';
 import '../bloc/entries_bloc.dart';
 import '../bloc/entries_event_state.dart';
+import 'entry_type_selector.dart';
 
 const expenseCategoryPresets = [
   'Makan',
@@ -146,7 +147,14 @@ class _EntryFormSheetState extends State<EntryFormSheet> {
                 ],
               ),
               const SizedBox(height: 12),
-              _buildTypeSelector(colors),
+              EntryTypeSelector(
+                selected: _type,
+                enabled: widget.existing == null,
+                onSelected: (type) => setState(() {
+                  _type = type;
+                  _dueDateError = null;
+                }),
+              ),
               const SizedBox(height: 14),
               TextFormField(
                 controller: _title,
@@ -392,52 +400,6 @@ class _EntryFormSheetState extends State<EntryFormSheet> {
     );
   }
 
-  Widget _buildTypeSelector(CeilaColors colors) {
-    final locked = widget.existing != null;
-    final options = [
-      (EntryKind.task, 'Tugas', Icons.check_circle_outline, colors.task),
-      (
-        EntryKind.expense,
-        'Keluar',
-        Icons.arrow_upward_rounded,
-        colors.expense,
-      ),
-      (
-        EntryKind.income,
-        'Masuk',
-        Icons.arrow_downward_rounded,
-        colors.income,
-      ),
-      (
-        EntryKind.maintenance,
-        'Servis',
-        Icons.build_outlined,
-        colors.maintenance,
-      ),
-    ];
-
-    return Row(
-      children: [
-        for (var i = 0; i < options.length; i++) ...[
-          Expanded(
-            child: _TypeOptionButton(
-              label: options[i].$2,
-              icon: options[i].$3,
-              tone: options[i].$4,
-              selected: _type == options[i].$1,
-              enabled: !locked,
-              onTap: () => setState(() {
-                _type = options[i].$1;
-                _dueDateError = null;
-              }),
-            ),
-          ),
-          if (i != options.length - 1) const SizedBox(width: 8),
-        ],
-      ],
-    );
-  }
-
   List<String> get _categoryPresets => _type == EntryKind.income
       ? incomeCategoryPresets
       : expenseCategoryPresets;
@@ -626,69 +588,5 @@ class _EntryFormSheetState extends State<EntryFormSheet> {
     }
 
     Navigator.pop(context);
-  }
-}
-
-class _TypeOptionButton extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final CeilaTone tone;
-  final bool selected;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  const _TypeOptionButton({
-    required this.label,
-    required this.icon,
-    required this.tone,
-    required this.selected,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = CeilaColors.of(context);
-    final bg = selected ? tone.bg : colors.surfaceSubtle;
-    final fg = selected ? tone.fg : colors.textSecondary;
-
-    return Opacity(
-      opacity: enabled || selected ? 1.0 : 0.45,
-      child: Material(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          onTap: enabled ? onTap : null,
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: selected ? tone.fg : colors.border,
-                width: selected ? 1.5 : 1,
-              ),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 19, color: fg),
-                const SizedBox(height: 4),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: fg,
-                    fontSize: 12,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }

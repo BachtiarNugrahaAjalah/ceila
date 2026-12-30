@@ -58,7 +58,7 @@ Future<void> initDependencies() async {
   );
   sl.registerLazySingleton(() => ReminderService(sl(), sl()));
   sl.registerLazySingleton(() => TransactionCaptureService(sl()));
-  sl.registerLazySingleton(() => OverlayService(sl(), sl(), sl(), sl(), sl()));
+  sl.registerLazySingleton(() => OverlayService(sl()));
   sl.registerLazySingleton<VehiclesRepository>(
     () => VehiclesRepositoryImpl(sl()),
   );

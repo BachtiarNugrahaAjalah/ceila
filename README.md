@@ -9,14 +9,14 @@ Target: Android 10 ke atas (minSdk 29).
 - State: **BLoC/Cubit** (`flutter_bloc`)
 - Data lokal: **Drift/SQLite** (`lib/core/database`), tabel `entries`, `vehicles`, `chat_messages`, dan `assistant_memories`
 - DI: **get_it** (`lib/core/di/injection.dart`)
-- Plugin platform: `flutter_overlay_window` (floating icon), `flutter_local_notifications` dan `android_alarm_manager_plus` (pengingat), `local_auth` (kunci aplikasi)
+- Plugin platform: `flutter_local_notifications` dan `android_alarm_manager_plus` (pengingat), `local_auth` (kunci aplikasi)
 
 ## Struktur
 - `lib/core/` — database, DI, usecase, utils
 - `lib/features/entries/` — daftar, form, filter, dan pencarian catatan
 - `lib/features/finance/` — ringkasan pemasukan, pengeluaran, dan saldo per periode
 - `lib/features/vehicles/` — kendaraan, kilometer, dan kendaraan default
-- `lib/features/overlay/` — floating icon dan form tambah cepat (entry point `overlayMain`)
+- `lib/features/overlay/` — floating icon (layanan Android `BubbleService`) dan panel catat cepat (entry point `overlayMain`)
 - `lib/features/reminders/` — pengingat tenggat dan pengingat tugas terlambat tiap jam
 - `lib/features/app_lock/` — kunci aplikasi (biometrik/PIN perangkat)
 - `lib/features/settings/` — pengaturan (pengingat, floating icon, kunci, cadangan)

@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 
 import '../../../../core/di/injection.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -59,7 +58,7 @@ class _SettingsPageState extends State<SettingsPage>
   Future<void> _load() async {
     final storedOverlay = await _settings.getOverlayEnabled();
     final activeOverlay = OverlayService.isPlatformSupported
-        ? await FlutterOverlayWindow.isActive()
+        ? await _overlayService.isActive()
         : storedOverlay;
     if (OverlayService.isPlatformSupported && storedOverlay != activeOverlay) {
       await _settings.setOverlayEnabled(activeOverlay);
@@ -447,13 +446,10 @@ class _SettingsPageState extends State<SettingsPage>
   Future<void> _setOverlayEnabled(bool enabled) async {
     try {
       if (enabled) {
-        var permissionGranted =
-            await FlutterOverlayWindow.isPermissionGranted();
+        var permissionGranted = await _overlayService.hasPermission();
         if (!permissionGranted) {
-          await _appLock.runWithoutLocking(
-            () => FlutterOverlayWindow.requestPermission(),
-          );
-          permissionGranted = await FlutterOverlayWindow.isPermissionGranted();
+          await _appLock.runWithoutLocking(_overlayService.requestPermission);
+          permissionGranted = await _overlayService.hasPermission();
         }
         if (!permissionGranted) {
           if (mounted) {
