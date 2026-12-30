@@ -48,4 +48,4 @@ app.*.map.json
 .widget_preview/
 
 PRD-Ceila.md
-.github
+.github/copilot-instructions.md
