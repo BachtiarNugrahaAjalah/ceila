@@ -41,14 +41,8 @@ Future<void> main() async {
 
 @pragma('vm:entry-point')
 void overlayMain() {
-  runApp(
-    MaterialApp(
-      debugShowCheckedModeBanner: false,
-      theme: CeilaTheme.light(),
-      darkTheme: CeilaTheme.dark(),
-      home: const QuickAddOverlay(),
-    ),
-  );
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const QuickAddOverlayApp());
 }
 
 class CeilaApp extends StatelessWidget {
