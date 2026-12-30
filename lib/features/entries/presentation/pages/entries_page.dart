@@ -6,15 +6,17 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/di/injection.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/formatters.dart';
-import '../../../finance/presentation/pages/finance_page.dart';
+import '../../../../core/widgets/rolling_number.dart';
+import '../../../finance/presentation/bloc/finance_bloc.dart';
+import '../../../finance/presentation/bloc/finance_event_state.dart';
 import '../../../notification_capture/data/transaction_capture_service.dart';
 import '../../../settings/presentation/pages/settings_page.dart';
 import '../../../vehicles/domain/entities/vehicle_entity.dart';
 import '../../../vehicles/presentation/bloc/vehicle_bloc.dart';
-import '../../../vehicles/presentation/pages/vehicles_page.dart';
 import '../../domain/entities/entry_entity.dart';
 import '../bloc/entries_bloc.dart';
 import '../bloc/entries_event_state.dart';
+import '../entry_sections.dart';
 import '../widgets/entry_form_sheet.dart';
 
 class EntriesPage extends StatefulWidget {
@@ -30,6 +32,7 @@ class _EntriesPageState extends State<EntriesPage> with WidgetsBindingObserver {
   final _search = TextEditingController();
   final _txCapture = sl<TransactionCaptureService>();
   Timer? _searchDebounce;
+  DateTime _today = DateTime.now();
 
   @override
   void initState() {
@@ -44,7 +47,17 @@ class _EntriesPageState extends State<EntriesPage> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       unawaited(_txCapture.drainPending());
       unawaited(_txCapture.checkDraft());
+      _refreshDay();
     }
+  }
+
+  /// Updates the date and due labels, and the month balance on a new day.
+  void _refreshDay() {
+    final now = DateTime.now();
+    if (!DateUtils.isSameDay(now, _today)) {
+      context.read<FinanceSummaryBloc>().add(const FinanceSummaryStarted());
+    }
+    setState(() => _today = now);
   }
 
   void _handlePendingDraft() {
@@ -83,39 +96,8 @@ class _EntriesPageState extends State<EntriesPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final colors = CeilaColors.of(context);
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Ceila'),
-        actions: [
-          IconButton(
-            tooltip: 'Ringkasan keuangan',
-            icon: const Icon(Icons.account_balance_wallet_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const FinanceSummaryPage()),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Kendaraan',
-            icon: const Icon(Icons.directions_car_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const VehiclesPage()),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Pengaturan',
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SettingsPage()),
-            ),
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
       body: BlocBuilder<EntriesBloc, EntriesState>(
         builder: (context, state) {
           final vehiclesById = {
@@ -123,61 +105,33 @@ class _EntriesPageState extends State<EntriesPage> with WidgetsBindingObserver {
               v.id: v,
           };
 
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-                child: TextField(
-                  controller: _search,
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    hintText: 'Cari judul atau catatan',
-                    prefixIcon: Icon(Icons.search, color: colors.textSecondary),
-                    suffixIcon: _search.text.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: 'Hapus pencarian',
-                            icon: const Icon(Icons.clear),
-                            onPressed: _clearSearch,
-                          ),
+          return CustomScrollView(
+            slivers: [
+              SliverAppBar(
+                pinned: true,
+                title: Text(formatLongDate(DateTime.now())),
+                actions: [
+                  IconButton(
+                    tooltip: 'Pengaturan',
+                    icon: const Icon(Icons.settings_outlined),
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const SettingsPage()),
+                    ),
                   ),
-                  onChanged: _onSearchChanged,
-                ),
+                  const SizedBox(width: 4),
+                ],
               ),
-              SizedBox(
-                height: 44,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    for (final tab in EntriesTab.values) ...[
-                      _FilterTabButton(
-                        label: _tabLabel(tab),
-                        selected: state.tab == tab,
-                        onTap: () => context.read<EntriesBloc>().add(
-                          EntriesTabChanged(tab),
-                        ),
-                      ),
-                      if (tab != EntriesTab.values.last)
-                        const SizedBox(width: 8),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: reducedMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 180),
-                  child: _buildBody(context, state, vehiclesById, colors),
-                ),
-              ),
+              SliverToBoxAdapter(child: _buildHeader(colors)),
+              SliverToBoxAdapter(child: _buildFilters(context, state)),
+              ..._buildBody(context, state, vehiclesById, colors),
             ],
           );
         },
       ),
       floatingActionButton: FloatingActionButton.extended(
+        // Every tab stays mounted, so two buttons must not share a hero tag.
+        heroTag: null,
         onPressed: () => showEntryForm(
           context,
           initialType: _defaultEntryKindForTab(
@@ -190,147 +144,214 @@ class _EntriesPageState extends State<EntriesPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildBody(
+  Widget _buildHeader(CeilaColors colors) {
+    return ColoredBox(
+      color: colors.header,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _MonthBalance(),
+            const SizedBox(height: 18),
+            TextField(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Cari judul atau catatan',
+                prefixIcon: Icon(Icons.search, color: colors.textSecondary),
+                suffixIcon: _search.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Hapus pencarian',
+                        icon: const Icon(Icons.clear),
+                        onPressed: _clearSearch,
+                      ),
+              ),
+              onChanged: _onSearchChanged,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFilters(BuildContext context, EntriesState state) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+      child: Row(
+        children: [
+          for (final tab in EntriesTab.values) ...[
+            _FilterTabButton(
+              label: _tabLabel(tab),
+              selected: state.tab == tab,
+              onTap: () =>
+                  context.read<EntriesBloc>().add(EntriesTabChanged(tab)),
+            ),
+            if (tab != EntriesTab.values.last) const SizedBox(width: 8),
+          ],
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildBody(
     BuildContext context,
     EntriesState state,
     Map<int, VehicleEntity> vehiclesById,
     CeilaColors colors,
   ) {
     if (state.loading) {
-      return Center(
-        key: const ValueKey('loading'),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 12),
-            Text(
-              'Memuat catatan...',
-              style: Theme.of(context).textTheme.bodySmall,
+      return [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(
+            key: const ValueKey('loading'),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(height: 12),
+                Text(
+                  'Memuat catatan...',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
             ),
-          ],
+          ),
         ),
-      );
+      ];
     }
 
     if (state.error != null) {
-      return Center(
-        key: const ValueKey('error'),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CeilaIconBadge(
-                icon: Icons.error_outline,
-                tone: colors.expense,
-                size: 52,
-                iconSize: 26,
+      return [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(
+            key: const ValueKey('error'),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CeilaIconBadge(
+                    icon: Icons.error_outline,
+                    tone: colors.expense,
+                    size: 52,
+                    iconSize: 26,
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    state.error!,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: () =>
+                        context.read<EntriesBloc>().add(const EntriesStarted()),
+                    child: const Text('Coba lagi'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 14),
-              Text(
-                state.error!,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: () =>
-                    context.read<EntriesBloc>().add(const EntriesStarted()),
-                child: const Text('Coba lagi'),
-              ),
-            ],
+            ),
           ),
         ),
-      );
+      ];
     }
 
     if (state.entries.isEmpty) {
       final hasQuery = state.query.trim().isNotEmpty;
-      return Center(
-        key: ValueKey('empty_${state.tab.name}_$hasQuery'),
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CeilaIconBadge(
-                icon: hasQuery ? Icons.search_off : _tabIcon(state.tab),
-                tone: _tabTone(state.tab, colors),
-                size: 56,
-                iconSize: 28,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                hasQuery
-                    ? 'Tidak ada catatan untuk "${state.query.trim()}"'
-                    : _emptyHeadline(state.tab),
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                hasQuery
-                    ? 'Coba kata kunci lain atau hapus pencarian.'
-                    : _emptySubtitle(state.tab),
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 18),
-              if (hasQuery)
-                OutlinedButton(
-                  onPressed: _clearSearch,
-                  child: const Text('Hapus pencarian'),
-                )
-              else
-                FilledButton.icon(
-                  onPressed: () => showEntryForm(
-                    context,
-                    initialType: _defaultEntryKindForTab(state.tab),
+      return [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(
+            key: ValueKey('empty_${state.tab.name}_$hasQuery'),
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CeilaIconBadge(
+                    icon: hasQuery ? Icons.search_off : _tabIcon(state.tab),
+                    tone: _tabTone(state.tab, colors),
+                    size: 56,
+                    iconSize: 28,
                   ),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Tambah catatan'),
-                ),
-            ],
+                  const SizedBox(height: 16),
+                  Text(
+                    hasQuery
+                        ? 'Tidak ada catatan untuk "${state.query.trim()}"'
+                        : _emptyHeadline(state.tab),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    hasQuery
+                        ? 'Coba kata kunci lain atau hapus pencarian.'
+                        : _emptySubtitle(state.tab),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 18),
+                  if (hasQuery)
+                    OutlinedButton(
+                      onPressed: _clearSearch,
+                      child: const Text('Hapus pencarian'),
+                    )
+                  else
+                    FilledButton.icon(
+                      onPressed: () => showEntryForm(
+                        context,
+                        initialType: _defaultEntryKindForTab(state.tab),
+                      ),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Tambah catatan'),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
-      );
+      ];
     }
 
-    var overdueCount = 0;
-    var dueMaintenanceCount = 0;
-    for (final entry in state.entries) {
-      if (entry.isOverdue) overdueCount++;
-      final vehicle = entry.vehicleId == null
-          ? null
-          : vehiclesById[entry.vehicleId];
-      if (entry.isMaintenanceDue(vehicleCurrentKm: vehicle?.currentKm)) {
-        dueMaintenanceCount++;
-      }
-    }
-    final hasAlerts = overdueCount > 0 || dueMaintenanceCount > 0;
-
-    return ListView.separated(
-      key: ValueKey('list_${state.tab.name}'),
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-      itemCount: state.entries.length + (hasAlerts ? 1 : 0),
-      separatorBuilder: (context, index) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        if (hasAlerts && index == 0) {
-          return _AttentionStrip(
-            overdueCount: overdueCount,
-            dueMaintenanceCount: dueMaintenanceCount,
-          );
-        }
-        final entry = state.entries[hasAlerts ? index - 1 : index];
-        return _EntryCard(
-          entry: entry,
-          vehicle: entry.vehicleId == null
-              ? null
-              : vehiclesById[entry.vehicleId],
-        );
-      },
+    final now = DateTime.now();
+    final sections = buildEntrySections(
+      state.entries,
+      vehicleKm: {for (final v in vehiclesById.values) v.id: v.currentKm},
+      now: now,
     );
+
+    return [
+      if (sections.attention.isNotEmpty)
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          sliver: SliverToBoxAdapter(
+            child: _AttentionBlock(
+              entries: sections.attention,
+              vehiclesById: vehiclesById,
+              now: now,
+            ),
+          ),
+        ),
+      for (final day in sections.days) ...[
+        SliverToBoxAdapter(
+          child: _DayHeading(day: day, now: now),
+        ),
+        SliverList.separated(
+          itemCount: day.entries.length,
+          separatorBuilder: (_, _) => const Divider(indent: 68, endIndent: 16),
+          itemBuilder: (context, index) => _EntryRow(
+            entry: day.entries[index],
+            vehicle: vehiclesById[day.entries[index].vehicleId],
+          ),
+        ),
+      ],
+      const SliverPadding(padding: EdgeInsets.only(bottom: 96)),
+    ];
   }
 
   String _tabLabel(EntriesTab tab) => switch (tab) {
@@ -379,6 +400,49 @@ class _EntriesPageState extends State<EntriesPage> with WidgetsBindingObserver {
   };
 }
 
+/// What is left of this month's money, whatever period the money tab shows.
+class _MonthBalance extends StatelessWidget {
+  const _MonthBalance();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<FinanceSummaryBloc>().state;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Sisa uang bulan ini',
+          style: TextStyle(color: CeilaColors.onHeaderMuted, fontSize: 14),
+        ),
+        const SizedBox(height: 2),
+        if (state.error != null)
+          const Text(
+            'Tidak dapat dimuat',
+            style: TextStyle(
+              color: CeilaColors.onHeader,
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+            ),
+          )
+        else
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: RollingNumber(
+              formatRupiah(state.monthBalance),
+              style: const TextStyle(
+                color: CeilaColors.onHeader,
+                fontSize: 38,
+                height: 1.2,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _FilterTabButton extends StatelessWidget {
   final String label;
   final bool selected;
@@ -393,29 +457,27 @@ class _FilterTabButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = CeilaColors.of(context);
-    return Material(
-      color: selected ? colors.task.bg : colors.surface,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: selected ? colors.task.fg : colors.border,
-              width: selected ? 1.4 : 1,
-            ),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected ? colors.task.fg : colors.textSecondary,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              fontSize: 14,
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? scheme.primary : colors.surfaceSubtle,
+        borderRadius: BorderRadius.circular(22),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(22),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            alignment: Alignment.center,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: selected ? scheme.onPrimary : colors.textSecondary,
+                fontWeight: FontWeight.w600,
+                fontSize: 14,
+              ),
             ),
           ),
         ),
@@ -424,65 +486,194 @@ class _FilterTabButton extends StatelessWidget {
   }
 }
 
-class _AttentionStrip extends StatelessWidget {
-  final int overdueCount;
-  final int dueMaintenanceCount;
+/// The one loud element on the page: late tasks and services that are due.
+class _AttentionBlock extends StatefulWidget {
+  final List<EntryEntity> entries;
+  final Map<int, VehicleEntity> vehiclesById;
+  final DateTime now;
 
-  const _AttentionStrip({
-    required this.overdueCount,
-    required this.dueMaintenanceCount,
+  const _AttentionBlock({
+    required this.entries,
+    required this.vehiclesById,
+    required this.now,
   });
+
+  @override
+  State<_AttentionBlock> createState() => _AttentionBlockState();
+}
+
+class _AttentionBlockState extends State<_AttentionBlock> {
+  static const _collapsedCount = 4;
+
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final hidden = _expanded ? 0 : widget.entries.length - _collapsedCount;
+    final visible = hidden > 0
+        ? widget.entries.take(_collapsedCount)
+        : widget.entries;
+    return Material(
+      color: CeilaColors.signal,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: Text(
+                'Perlu perhatian',
+                style: TextStyle(
+                  color: CeilaColors.onSignal,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            for (final entry in visible)
+              _AttentionRow(
+                entry: entry,
+                vehicle: widget.vehiclesById[entry.vehicleId],
+                now: widget.now,
+              ),
+            if (hidden > 0)
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: CeilaColors.onSignal,
+                ),
+                onPressed: () => setState(() => _expanded = true),
+                child: Text('Tampilkan $hidden lainnya'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AttentionRow extends StatelessWidget {
+  final EntryEntity entry;
+  final VehicleEntity? vehicle;
+  final DateTime now;
+
+  const _AttentionRow({required this.entry, this.vehicle, required this.now});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: () => showEntryForm(context, existing: entry),
+      onLongPress: () => _confirmDeleteEntry(context, entry),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 2, 16, 2),
+        child: Row(
+          children: [
+            SizedBox.square(
+              dimension: 48,
+              child: entry.type == EntryKind.task
+                  ? Checkbox(
+                      value: entry.isDone,
+                      side: const BorderSide(
+                        color: CeilaColors.onSignal,
+                        width: 2,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      onChanged: (v) => context.read<EntriesBloc>().add(
+                        TaskToggled(entry.id!, v ?? false),
+                      ),
+                    )
+                  : const Icon(
+                      Icons.build_outlined,
+                      size: 20,
+                      color: CeilaColors.onSignal,
+                    ),
+            ),
+            Expanded(
+              flex: 3,
+              child: Text(
+                vehicle == null
+                    ? entry.title
+                    : '${entry.title}, ${vehicle!.name}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: CeilaColors.onSignal,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 2,
+              child: Text(
+                attentionLabel(entry, vehicleKm: vehicle?.currentKm, now: now),
+                textAlign: TextAlign.end,
+                style: const TextStyle(
+                  color: CeilaColors.onSignal,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DayHeading extends StatelessWidget {
+  final EntryDay day;
+  final DateTime now;
+
+  const _DayHeading({required this.day, required this.now});
 
   @override
   Widget build(BuildContext context) {
     final colors = CeilaColors.of(context);
-    final tone = overdueCount > 0 ? colors.expense : colors.maintenance;
-    final parts = [
-      if (overdueCount > 0) '$overdueCount tugas terlambat',
-      if (dueMaintenanceCount > 0) '$dueMaintenanceCount servis jatuh tempo',
-    ];
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: tone.bg,
-        borderRadius: BorderRadius.circular(14),
-      ),
+    final balance = day.balance;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 6),
       child: Row(
         children: [
-          Icon(Icons.warning_amber_rounded, color: tone.fg, size: 20),
-          const SizedBox(width: 10),
           Expanded(
             child: Text(
-              parts.join(' • '),
-              style: TextStyle(
-                color: tone.fg,
-                fontWeight: FontWeight.w600,
-                fontSize: 13.5,
-              ),
+              formatDayHeading(day.day, now),
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w800),
             ),
           ),
+          if (balance != null)
+            Text(
+              balance > 0 ? '+${formatRupiah(balance)}' : formatRupiah(balance),
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
         ],
       ),
     );
   }
 }
 
-class _EntryCard extends StatelessWidget {
+class _EntryRow extends StatelessWidget {
   final EntryEntity entry;
   final VehicleEntity? vehicle;
 
-  const _EntryCard({required this.entry, this.vehicle});
+  const _EntryRow({required this.entry, this.vehicle});
 
   @override
   Widget build(BuildContext context) {
     final colors = CeilaColors.of(context);
-    final overdue = entry.isOverdue;
-    final maintenanceDue = entry.isMaintenanceDue(
-      vehicleCurrentKm: vehicle?.currentKm,
-    );
-    final maintenanceSoon = entry.isMaintenanceApproaching(
-      vehicleCurrentKm: vehicle?.currentKm,
-    );
+    final small = Theme.of(context).textTheme.bodySmall;
     final recurrenceLabel =
         entry.reminderMode == TaskReminderMode.recurringTask &&
             entry.recurrenceRule != null
@@ -492,122 +683,78 @@ class _EntryCard extends StatelessWidget {
             TaskRecurrence.monthly => 'Bulanan',
           }
         : null;
-
     final isFinance =
         entry.type == EntryKind.income || entry.type == EntryKind.expense;
-    final cardBorderColor = (overdue || maintenanceDue)
-        ? colors.expense.fg.withValues(alpha: 0.45)
-        : colors.border;
 
-    return Card(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: cardBorderColor),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => showEntryForm(context, existing: entry),
-        onLongPress: () => _confirmDelete(context),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              _buildLeading(context, colors),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      entry.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontSize: 15.5,
-                        decoration: entry.isDone
-                            ? TextDecoration.lineThrough
-                            : null,
-                        color: entry.isDone
-                            ? colors.textSecondary
-                            : (overdue || maintenanceDue)
-                            ? colors.expense.fg
-                            : colors.textPrimary,
-                      ),
+    return InkWell(
+      onTap: () => showEntryForm(context, existing: entry),
+      onLongPress: () => _confirmDeleteEntry(context, entry),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        child: Row(
+          children: [
+            _buildLeading(context, colors),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontSize: 15.5,
+                      decoration: entry.isDone
+                          ? TextDecoration.lineThrough
+                          : null,
+                      color: entry.isDone
+                          ? colors.textSecondary
+                          : colors.textPrimary,
                     ),
-                    const SizedBox(height: 4),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _subtitleText(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: small,
+                  ),
+                  if (entry.note != null && entry.note!.isNotEmpty) ...[
+                    const SizedBox(height: 2),
                     Text(
-                      _subtitleText(),
-                      maxLines: 2,
+                      entry.note!,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
+                      style: small,
                     ),
-                    if (entry.note != null && entry.note!.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        entry.note!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                    ],
-                    if (overdue ||
-                        maintenanceDue ||
-                        maintenanceSoon ||
-                        recurrenceLabel != null) ...[
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          if (overdue)
-                            CeilaStatusTag(
-                              label: 'Terlambat',
-                              tone: colors.expense,
-                              icon: Icons.warning_amber_rounded,
-                            ),
-                          if (maintenanceDue)
-                            CeilaStatusTag(
-                              label: 'Jatuh tempo',
-                              tone: colors.expense,
-                              icon: Icons.warning_amber_rounded,
-                            ),
-                          if (maintenanceSoon)
-                            CeilaStatusTag(
-                              label: 'Segera servis',
-                              tone: colors.maintenance,
-                              icon: Icons.schedule,
-                            ),
-                          if (recurrenceLabel != null)
-                            CeilaStatusTag(
-                              label: recurrenceLabel,
-                              tone: colors.task,
-                              icon: Icons.repeat,
-                            ),
-                        ],
-                      ),
-                    ],
                   ],
+                  if (recurrenceLabel != null) ...[
+                    const SizedBox(height: 6),
+                    CeilaStatusTag(
+                      label: recurrenceLabel,
+                      tone: colors.task,
+                      icon: Icons.repeat,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (isFinance) ...[
+              const SizedBox(width: 10),
+              Text(
+                '${entry.type == EntryKind.income ? '+' : '-'}${formatRupiah(entry.amount ?? 0)}',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: entry.type == EntryKind.income
+                      ? colors.income.fg
+                      : colors.textPrimary,
                 ),
               ),
-              if (isFinance) ...[
-                const SizedBox(width: 10),
-                Text(
-                  '${entry.type == EntryKind.income ? '+' : '-'}${formatRupiah(entry.amount ?? 0)}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14.5,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    color: entry.type == EntryKind.income
-                        ? colors.income.fg
-                        : colors.expense.fg,
-                  ),
-                ),
-              ],
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -651,51 +798,47 @@ class _EntryCard extends StatelessWidget {
             ? 'Tugas'
             : 'Tenggat ${formatDateTime(entry.dueDate!)}';
       case EntryKind.income:
-        return [
-          'Pemasukan',
-          if (entry.category != null && entry.category!.isNotEmpty)
-            entry.category!,
-        ].join(' • ');
       case EntryKind.expense:
-        return [
-          'Pengeluaran',
-          if (entry.category != null && entry.category!.isNotEmpty)
-            entry.category!,
-        ].join(' • ');
+        final category = entry.category;
+        if (category != null && category.isNotEmpty) return category;
+        return entry.type == EntryKind.income ? 'Pemasukan' : 'Pengeluaran';
       case EntryKind.maintenance:
         final details = [
           if (vehicle != null) vehicle!.name,
-          if (entry.dueDate != null)
-            'Jadwal ${formatDateTime(entry.dueDate!)}',
+          if (entry.dueDate != null) 'Jadwal ${formatDateTime(entry.dueDate!)}',
           if (entry.nextKm != null)
             'Berikutnya ${formatNumber(entry.nextKm!)} km',
-          if (entry.odometerKm != null)
-            '${formatNumber(entry.odometerKm!)} km',
+          if (entry.odometerKm != null) '${formatNumber(entry.odometerKm!)} km',
         ];
-        return details.isEmpty ? 'Perawatan kendaraan' : details.join(' • ');
+        return details.isEmpty ? 'Perawatan kendaraan' : details.join(', ');
     }
   }
+}
 
-  Future<void> _confirmDelete(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Hapus catatan?'),
-        content: Text('Hapus "${entry.title}"? Tindakan ini tidak bisa dibatalkan.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Hapus'),
-          ),
-        ],
+Future<void> _confirmDeleteEntry(
+  BuildContext context,
+  EntryEntity entry,
+) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('Hapus catatan?'),
+      content: Text(
+        'Hapus "${entry.title}"? Tindakan ini tidak bisa dibatalkan.',
       ),
-    );
-    if (ok == true && context.mounted) {
-      context.read<EntriesBloc>().add(EntryDeleted(entry.id!));
-    }
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(c, false),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(c, true),
+          child: const Text('Hapus'),
+        ),
+      ],
+    ),
+  );
+  if (ok == true && context.mounted) {
+    context.read<EntriesBloc>().add(EntryDeleted(entry.id!));
   }
 }

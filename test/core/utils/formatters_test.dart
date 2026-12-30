@@ -22,10 +22,7 @@ void main() {
 
   group('formatDateTime', () {
     test('uses Indonesian month abbreviations and zero-padded time', () {
-      expect(
-        formatDateTime(DateTime(2026, 5, 3, 7, 5)),
-        '3 Mei 2026, 07:05',
-      );
+      expect(formatDateTime(DateTime(2026, 5, 3, 7, 5)), '3 Mei 2026, 07:05');
       expect(
         formatDateTime(DateTime(2026, 8, 17, 14, 30)),
         '17 Agu 2026, 14:30',
@@ -35,5 +32,20 @@ void main() {
         '13 Des, 09:00',
       );
     });
+  });
+
+  test('formatLongDate and formatDayHeading use Indonesian names', () {
+    final now = DateTime(2026, 12, 30, 10);
+    expect(formatLongDate(now), 'Rabu, 30 Desember');
+    expect(formatDayHeading(now, now), 'Hari ini');
+    expect(formatDayHeading(DateTime(2026, 12, 29), now), 'Kemarin');
+    expect(
+      formatDayHeading(DateTime(2026, 12, 27), now),
+      'Minggu, 27 Desember',
+    );
+    expect(
+      formatDayHeading(DateTime(2025, 1, 2), now),
+      'Kamis, 2 Januari 2025',
+    );
   });
 }

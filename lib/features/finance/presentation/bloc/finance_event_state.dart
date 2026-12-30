@@ -5,6 +5,9 @@ class FinanceSummaryState extends Equatable {
   final int totalIncome;
   final int totalExpense;
   final int balance;
+
+  /// Balance of the current month, whatever [period] is selected.
+  final int monthBalance;
   final bool loading;
   final String? error;
 
@@ -13,6 +16,7 @@ class FinanceSummaryState extends Equatable {
     this.totalIncome = 0,
     this.totalExpense = 0,
     this.balance = 0,
+    this.monthBalance = 0,
     this.loading = true,
     this.error,
   });
@@ -22,6 +26,7 @@ class FinanceSummaryState extends Equatable {
     int? totalIncome,
     int? totalExpense,
     int? balance,
+    int? monthBalance,
     bool? loading,
     String? error,
     bool clearError = false,
@@ -31,13 +36,22 @@ class FinanceSummaryState extends Equatable {
       totalIncome: totalIncome ?? this.totalIncome,
       totalExpense: totalExpense ?? this.totalExpense,
       balance: balance ?? this.balance,
+      monthBalance: monthBalance ?? this.monthBalance,
       loading: loading ?? this.loading,
       error: clearError ? null : error ?? this.error,
     );
   }
 
   @override
-  List<Object?> get props => [period, totalIncome, totalExpense, balance, loading, error];
+  List<Object?> get props => [
+    period,
+    totalIncome,
+    totalExpense,
+    balance,
+    monthBalance,
+    loading,
+    error,
+  ];
 }
 
 enum FinancePeriod { today, week, month, all }
