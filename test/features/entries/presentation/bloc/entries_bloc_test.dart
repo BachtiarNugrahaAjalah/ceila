@@ -91,6 +91,7 @@ void main() {
 
   test('reschedules reminder when unchecking a task in state', () async {
     bloc.add(const EntriesStarted());
+    await Future<void>.delayed(Duration.zero); // let the bloc subscribe
     streamController.add([dueTask]);
     await Future<void>.delayed(Duration.zero);
 

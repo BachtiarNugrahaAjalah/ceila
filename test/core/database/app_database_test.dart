@@ -174,7 +174,10 @@ void main() {
             ),
           );
 
-      final spawned = await database.completeTask(id);
+      final spawned = await database.completeTask(
+        id,
+        now: DateTime(2026, 1, 31, 12, 0),
+      );
       expect(spawned, isNotNull);
       expect(spawned!.title, 'Bayar WiFi');
       expect(spawned.isDone, isFalse);
@@ -211,5 +214,60 @@ void main() {
       final overdue = await database.getOverdueTasks(now);
       expect(overdue.map((e) => e.title), ['Pengingat berulang']);
     });
+  });
+
+  group('recurring tasks completed late or twice', () {
+    final now = DateTime(2026, 12, 13, 10);
+
+    Future<int> addDaily(DateTime due) => database.addEntry(
+      EntriesCompanion.insert(
+        type: EntryType.task,
+        title: 'Minum obat',
+        dueDate: Value(due),
+        reminderMode: const Value(ReminderMode.recurringTask),
+        recurrenceRule: const Value(RecurrenceRule.daily),
+      ),
+    );
+
+    test('skips missed occurrences so the next one is in the future', () async {
+      final id = await addDaily(DateTime(2026, 12, 9, 8));
+
+      final next = await database.completeTask(id, now: now);
+
+      expect(next!.dueDate, DateTime(2026, 12, 14, 8));
+    });
+
+    test('does not spawn a second copy after undo and redo', () async {
+      final id = await addDaily(DateTime(2026, 12, 13, 8));
+      await database.completeTask(id, now: now);
+      await database.setTaskDone(id, false);
+
+      final again = await database.completeTask(
+        id,
+        now: now.add(const Duration(days: 2)),
+      );
+
+      expect(again, isNull);
+      expect(await database.watchOpenTasks().first, hasLength(1));
+    });
+
+    test('keeps same-titled tasks at different hours independent', () async {
+      final morning = await addDaily(DateTime(2026, 12, 13, 8));
+      await addDaily(DateTime(2026, 12, 13, 20));
+
+      final next = await database.completeTask(morning, now: now);
+
+      expect(next!.dueDate, DateTime(2026, 12, 14, 8));
+    });
+  });
+
+  test('watchChatMessages shows the newest messages, oldest first', () async {
+    for (var i = 1; i <= 5; i++) {
+      await database.addChatMessage(role: ChatRole.user, content: 'm$i');
+    }
+
+    final messages = await database.watchChatMessages(limit: 3).first;
+
+    expect(messages.map((m) => m.content), ['m3', 'm4', 'm5']);
   });
 }

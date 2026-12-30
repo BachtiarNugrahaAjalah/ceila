@@ -67,6 +67,7 @@ void main() {
 
   test('computes month summary by default and updates on period changes', () async {
     bloc.add(const FinanceSummaryStarted());
+    await Future<void>.delayed(Duration.zero); // let the bloc subscribe
     controller.add(sampleEntries);
     await Future<void>.delayed(Duration.zero);
 
@@ -105,6 +106,7 @@ void main() {
 
   test('emits error state when finance stream fails', () async {
     bloc.add(const FinanceSummaryStarted());
+    await Future<void>.delayed(Duration.zero); // let the bloc subscribe
     controller.addError(Exception('db error'));
     await Future<void>.delayed(Duration.zero);
 

@@ -8,11 +8,13 @@ import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
 import 'features/app_lock/presentation/app_lock_controller.dart';
 import 'features/app_lock/presentation/app_lock_gate.dart';
+import 'features/assistant/presentation/bloc/assistant_bloc.dart';
+import 'features/assistant/presentation/bloc/assistant_event_state.dart';
 import 'features/entries/presentation/bloc/entries_bloc.dart';
 import 'features/entries/presentation/bloc/entries_event_state.dart';
-import 'features/entries/presentation/pages/entries_page.dart';
 import 'features/finance/presentation/bloc/finance_bloc.dart';
 import 'features/finance/presentation/bloc/finance_event_state.dart';
+import 'features/home/presentation/pages/home_shell_page.dart';
 import 'features/notification_capture/data/transaction_capture_service.dart';
 import 'features/overlay/data/overlay_service.dart';
 import 'features/overlay/presentation/overlay_entrypoint.dart';
@@ -66,6 +68,9 @@ class CeilaApp extends StatelessWidget {
           create: (_) =>
               sl<FinanceSummaryBloc>()..add(const FinanceSummaryStarted()),
         ),
+        BlocProvider(
+          create: (_) => sl<AssistantBloc>()..add(const AssistantStarted()),
+        ),
       ],
       child: ValueListenableBuilder<ThemeMode>(
         valueListenable: sl<ThemeController>(),
@@ -79,7 +84,7 @@ class CeilaApp extends StatelessWidget {
             controller: sl<AppLockController>(),
             child: child ?? const SizedBox.shrink(),
           ),
-          home: const EntriesPage(),
+          home: const HomeShellPage(),
         ),
       ),
     );

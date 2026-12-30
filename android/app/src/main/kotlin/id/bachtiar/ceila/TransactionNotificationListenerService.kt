@@ -53,8 +53,12 @@ object TransactionCaptureBridge {
                     appContext.startActivity(intent)
                     result.success(true)
                 }
-                "drainPendingTransactions" -> {
-                    result.success(drainPending(appContext))
+                "getPendingTransactions" -> {
+                    result.success(getPending(appContext))
+                }
+                "removePendingTransaction" -> {
+                    call.argument<String>("id")?.let { removePending(appContext, it) }
+                    result.success(null)
                 }
                 "consumeDraftTransaction" -> {
                     result.success(consumeDraft(appContext))
@@ -197,14 +201,23 @@ object TransactionCaptureBridge {
         notifyHost("onDraftTransaction")
     }
 
-    fun drainPending(context: Context): String {
+    fun getPending(context: Context): String {
+        synchronized(this) {
+            return storePrefs(context).getString(PENDING_KEY, "[]") ?: "[]"
+        }
+    }
+
+    /** Called once the app has stored the transaction in its database. */
+    fun removePending(context: Context, id: String) {
         synchronized(this) {
             val prefs = storePrefs(context)
-            val data = prefs.getString(PENDING_KEY, "[]") ?: "[]"
-            if (data != "[]") {
-                prefs.edit().putString(PENDING_KEY, "[]").commit()
+            val queued = JSONArray(prefs.getString(PENDING_KEY, "[]") ?: "[]")
+            val remaining = JSONArray()
+            for (i in 0 until queued.length()) {
+                val item = queued.getJSONObject(i)
+                if (item.optString("id") != id) remaining.put(item)
             }
-            return data
+            prefs.edit().putString(PENDING_KEY, remaining.toString()).commit()
         }
     }
 

@@ -13,6 +13,9 @@ class AppLockController extends ChangeNotifier {
   final Authenticator _authenticator;
   final bool supported;
 
+  /// Hides the app from screenshots and the recent-apps preview.
+  final Future<void> Function(bool secure)? _setScreenSecure;
+
   bool _enabled = false;
   bool _locked = false;
   bool _authenticating = false;
@@ -24,6 +27,7 @@ class AppLockController extends ChangeNotifier {
     this._settings,
     this._authenticator, {
     this.supported = true,
+    this._setScreenSecure,
   });
 
   bool get isEnabled => _enabled;
@@ -35,7 +39,10 @@ class AppLockController extends ChangeNotifier {
 
   Future<void> init() async {
     _enabled = supported && await _settings.getAppLockEnabled();
-    if (_enabled) _lock();
+    if (_enabled) {
+      _lock();
+      await _setScreenSecure?.call(true);
+    }
     notifyListeners();
   }
 
@@ -93,6 +100,7 @@ class AppLockController extends ChangeNotifier {
     }
     await _settings.setAppLockEnabled(enabled);
     _enabled = enabled;
+    await _setScreenSecure?.call(enabled);
     notifyListeners();
     return null;
   }

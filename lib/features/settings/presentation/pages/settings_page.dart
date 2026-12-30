@@ -7,6 +7,7 @@ import '../../../../core/di/injection.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/theme_controller.dart';
 import '../../../app_lock/presentation/app_lock_controller.dart';
+import '../../../assistant/presentation/pages/assistant_settings_page.dart';
 import '../../../backup/data/backup_service.dart';
 import '../../../finance/presentation/pages/finance_page.dart';
 import '../../../notification_capture/data/transaction_capture_service.dart';
@@ -149,6 +150,30 @@ class _SettingsPageState extends State<SettingsPage>
               ),
             ),
           ),
+          const SizedBox(height: 18),
+          const _SettingsSectionLabel('Asisten pribadi'),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              leading: CeilaIconBadge(
+                icon: Icons.chat_bubble_outline_rounded,
+                tone: colors.task,
+                size: 38,
+                iconSize: 19,
+              ),
+              title: const Text('Asisten AI (BYOK)'),
+              subtitle: const Text(
+                'Atur mode offline, Gemini gratis, atau API OpenAI-compatible.',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const AssistantSettingsPage(),
+                ),
+              ),
+            ),
+          ),
           if (!kIsWeb) ...[
             const SizedBox(height: 18),
             const _SettingsSectionLabel('Pengingat & akses cepat'),
@@ -254,7 +279,8 @@ class _SettingsPageState extends State<SettingsPage>
                       ),
                       title: const Text('Kunci aplikasi'),
                       subtitle: const Text(
-                        'Minta biometrik atau PIN perangkat saat Ceila dibuka.',
+                        'Minta biometrik atau PIN perangkat saat Ceila dibuka. '
+                        'Tangkapan layar juga diblokir.',
                       ),
                       value: _appLock.isEnabled,
                       onChanged: _appLock.isAuthenticating

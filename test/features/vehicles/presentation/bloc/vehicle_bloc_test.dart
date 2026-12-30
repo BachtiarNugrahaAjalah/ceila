@@ -38,6 +38,7 @@ void main() {
 
   test('loads vehicles and tracks the default vehicle id', () async {
     bloc.add(const VehiclesStarted());
+    await Future<void>.delayed(Duration.zero); // let the bloc subscribe
     controller.add(vehicles);
     await Future<void>.delayed(Duration.zero);
 
@@ -49,6 +50,7 @@ void main() {
 
   test('emits error state when vehicle stream fails', () async {
     bloc.add(const VehiclesStarted());
+    await Future<void>.delayed(Duration.zero); // let the bloc subscribe
     controller.addError(Exception('db error'));
     await Future<void>.delayed(Duration.zero);
 

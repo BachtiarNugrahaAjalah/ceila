@@ -227,4 +227,20 @@ void main() {
       expect(find.text('Ceila terkunci'), findsOneWidget);
     });
   });
+
+  test('hides the screen contents only while the lock is on', () async {
+    SharedPreferences.setMockInitialValues({'app_lock_enabled': true});
+    final calls = <bool>[];
+    final controller = AppLockController(
+      settings,
+      auth,
+      setScreenSecure: (secure) async => calls.add(secure),
+    );
+    await controller.init();
+    expect(calls, [true]);
+
+    auth.willSucceed();
+    expect(await controller.setEnabled(false), isNull);
+    expect(calls, [true, false]);
+  });
 }

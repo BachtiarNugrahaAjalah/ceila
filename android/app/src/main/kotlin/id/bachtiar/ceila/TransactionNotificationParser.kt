@@ -149,7 +149,9 @@ object TransactionNotificationParser {
         val amount = extractAmount(combined) ?: return null
         if (amount <= 0L) return null
 
-        val isIncome = incomeKeywords.any { lower.contains(it) }
+        // "kredit" means money in, except in "kartu kredit".
+        val withoutCreditCard = lower.replace("kartu kredit", "kartu")
+        val isIncome = incomeKeywords.any { withoutCreditCard.contains(it) }
         val isExpense = expenseKeywords.any { lower.contains(it) }
         if (!isIncome && !isExpense) return null
 
@@ -209,6 +211,14 @@ object TransactionNotificationParser {
         }
     }
 
+    /** Short words such as "ban" or "tol" also appear inside "bank" and "total". */
+    private fun mentions(lower: String, word: String): Boolean =
+        if (word.length <= 3) {
+            Regex("\\b" + Regex.escape(word) + "\\b").containsMatchIn(lower)
+        } else {
+            lower.contains(word)
+        }
+
     private fun guessCategory(type: String, lower: String): String {
         if (type == "income") {
             return when {
@@ -218,11 +228,11 @@ object TransactionNotificationParser {
             }
         }
         return when {
-            listOf("kopi", "coffee", "cafe", "resto", "warung", "makan", "food", "gofood", "grabfood", "shopeefood", "bakso", "mie", "ayam", "kfc", "mcd", "starbucks", "mixue", "kenangan").any { lower.contains(it) } -> "Makan"
-            listOf("grab", "gojek", "goride", "gocar", "bluebird", "bensin", "spbu", "pertamina", "shell", "parkir", "tol", "kai", "kereta", "tiket", "transjakarta").any { lower.contains(it) } -> "Transportasi"
-            listOf("pln", "listrik", "pdam", "wifi", "indihome", "telkom", "pulsa", "paket data", "bpjs", "tagihan", "pajak", "pbb", "biznet").any { lower.contains(it) } -> "Tagihan"
-            listOf("bengkel", "servis", "oli", "ahass", "planet ban", "ban", "cuci motor", "cuci mobil").any { lower.contains(it) } -> "Servis"
-            listOf("tokopedia", "shopee", "lazada", "blibli", "indomaret", "alfamart", "alfamidi", "superindo", "hypermart", "belanja", "mart").any { lower.contains(it) } -> "Belanja"
+            listOf("kopi", "coffee", "cafe", "resto", "warung", "makan", "food", "gofood", "grabfood", "shopeefood", "bakso", "mie", "ayam", "kfc", "mcd", "starbucks", "mixue", "kenangan").any { mentions(lower, it) } -> "Makan"
+            listOf("grab", "gojek", "goride", "gocar", "bluebird", "bensin", "spbu", "pertamina", "shell", "parkir", "tol", "kai", "kereta", "tiket", "transjakarta").any { mentions(lower, it) } -> "Transportasi"
+            listOf("pln", "listrik", "pdam", "wifi", "indihome", "telkom", "pulsa", "paket data", "bpjs", "tagihan", "pajak", "pbb", "biznet").any { mentions(lower, it) } -> "Tagihan"
+            listOf("bengkel", "servis", "oli", "ahass", "planet ban", "ban", "cuci motor", "cuci mobil").any { mentions(lower, it) } -> "Servis"
+            listOf("tokopedia", "shopee", "lazada", "blibli", "indomaret", "alfamart", "alfamidi", "superindo", "hypermart", "belanja", "mart").any { mentions(lower, it) } -> "Belanja"
             else -> "Lainnya"
         }
     }

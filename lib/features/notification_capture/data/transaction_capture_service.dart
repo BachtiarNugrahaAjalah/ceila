@@ -57,12 +57,16 @@ class TransactionCaptureService {
     await _channel.invokeMethod<bool>('sendTestConfirmation');
   }
 
+  /// Saves the transactions queued by the notification listener.
+  ///
+  /// Each one leaves the native queue only after it is stored, so a failed save
+  /// is retried on the next drain instead of being lost.
   Future<int> drainPending() async {
     if (!isPlatformSupported || _draining) return 0;
     _draining = true;
     try {
       final raw = await _channel.invokeMethod<String>(
-        'drainPendingTransactions',
+        'getPendingTransactions',
       );
       if (raw == null || raw.isEmpty || raw == '[]') return 0;
       final decoded = jsonDecode(raw);
@@ -70,9 +74,20 @@ class TransactionCaptureService {
       var saved = 0;
       for (final item in decoded) {
         final entry = parseTransactionMap(item);
-        if (entry == null) continue;
-        await _addEntry(entry);
-        saved++;
+        try {
+          if (entry != null) {
+            await _addEntry(entry);
+            saved++;
+          }
+          // Invalid items are removed too; retrying them cannot succeed.
+          await _channel.invokeMethod<void>('removePendingTransaction', {
+            'id': item is Map ? item['id'] : null,
+          });
+        } on Exception catch (error, stackTrace) {
+          FlutterError.reportError(
+            FlutterErrorDetails(exception: error, stack: stackTrace),
+          );
+        }
       }
       return saved;
     } on Object catch (error, stackTrace) {
