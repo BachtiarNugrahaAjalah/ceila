@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/di/injection.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/rolling_number.dart';
 import '../../../entries/domain/entities/entry_entity.dart';
 import '../../../entries/domain/repositories/entries_repository.dart';
 import '../../../entries/presentation/bloc/entries_bloc.dart';
@@ -114,47 +115,52 @@ class VehicleMaintenancePage extends StatelessWidget {
                   .toList();
 
               return ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                 children: [
                   Container(
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
-                      color: colors.surface,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: colors.border),
+                      color: colors.header,
+                      borderRadius: BorderRadius.circular(20),
                     ),
                     child: Row(
                       children: [
-                        CeilaIconBadge(
-                          icon: Icons.speed_outlined,
-                          tone: colors.maintenance,
-                          size: 46,
-                          iconSize: 23,
-                        ),
-                        const SizedBox(width: 14),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
+                              const Text(
                                 'Kilometer saat ini',
-                                style: Theme.of(context).textTheme.bodySmall,
+                                style: TextStyle(
+                                  color: CeilaColors.onHeaderMuted,
+                                  fontSize: 14,
+                                ),
                               ),
                               const SizedBox(height: 2),
-                              Text(
-                                '${formatNumber(currentVehicle.currentKm)} km',
-                                style: Theme.of(context).textTheme.headlineSmall
-                                    ?.copyWith(
-                                      fontSize: 22,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: RollingNumber(
+                                  '${formatNumber(currentVehicle.currentKm)} km',
+                                  style: const TextStyle(
+                                    color: CeilaColors.onHeader,
+                                    fontSize: 30,
+                                    height: 1.2,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.5,
+                                  ),
+                                ),
                               ),
                             ],
                           ),
                         ),
+                        const SizedBox(width: 12),
                         OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: CeilaColors.onHeader,
+                            side: const BorderSide(
+                              color: CeilaColors.onHeaderMuted,
+                            ),
+                          ),
                           onPressed: () => showUpdateKmDialog(
                             context,
                             currentVehicle.id,

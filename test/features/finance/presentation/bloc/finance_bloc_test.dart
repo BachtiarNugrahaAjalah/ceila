@@ -84,6 +84,7 @@ void main() {
     expect(bloc.state.totalIncome, 100000);
     expect(bloc.state.totalExpense, 0);
     expect(bloc.state.balance, 100000);
+    expect(bloc.state.monthBalance, 35000);
 
     bloc.add(const FinanceSummaryPeriodChanged(FinancePeriod.week));
     await Future<void>.delayed(Duration.zero);

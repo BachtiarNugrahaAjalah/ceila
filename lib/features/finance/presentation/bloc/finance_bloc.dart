@@ -47,22 +47,26 @@ class FinanceSummaryBloc
         )
         .listen(
           (entries) {
-            final filtered = entries
-                .where((e) => _inPeriod(e.createdAt, state.period))
-                .toList();
-            final income = filtered
-                .where((e) => e.type == EntryKind.income)
-                .fold<int>(0, (sum, e) => sum + (e.amount ?? 0));
-            final expense = filtered
-                .where((e) => e.type == EntryKind.expense)
-                .fold<int>(0, (sum, e) => sum + (e.amount ?? 0));
-            add(_FinanceCalculated(income, expense));
+            final (income, expense) = _totals(entries, state.period);
+            final month = _totals(entries, FinancePeriod.month);
+            add(_FinanceCalculated(income, expense, month.$1 - month.$2));
           },
           onError: (Object error, StackTrace stackTrace) {
             addError(error, stackTrace);
             add(const _FinanceLoadFailed());
           },
         );
+  }
+
+  (int, int) _totals(List<EntryEntity> entries, FinancePeriod period) {
+    var income = 0;
+    var expense = 0;
+    for (final e in entries) {
+      if (!_inPeriod(e.createdAt, period)) continue;
+      if (e.type == EntryKind.income) income += e.amount ?? 0;
+      if (e.type == EntryKind.expense) expense += e.amount ?? 0;
+    }
+    return (income, expense);
   }
 
   Future<void> _onCalculated(
@@ -74,6 +78,7 @@ class FinanceSummaryBloc
         totalIncome: event.income,
         totalExpense: event.expense,
         balance: event.income - event.expense,
+        monthBalance: event.monthBalance,
         loading: false,
         clearError: true,
       ),
@@ -119,9 +124,10 @@ class FinanceSummaryBloc
 class _FinanceCalculated extends FinanceSummaryEvent {
   final int income;
   final int expense;
-  const _FinanceCalculated(this.income, this.expense);
+  final int monthBalance;
+  const _FinanceCalculated(this.income, this.expense, this.monthBalance);
   @override
-  List<Object?> get props => [income, expense];
+  List<Object?> get props => [income, expense, monthBalance];
 }
 
 class _FinanceLoadFailed extends FinanceSummaryEvent {

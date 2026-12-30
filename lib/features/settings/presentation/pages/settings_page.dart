@@ -343,7 +343,7 @@ class _SettingsPageState extends State<SettingsPage>
                 const Divider(),
                 ListTile(
                   leading: CeilaIconBadge(
-                    icon: Icons.directions_car_outlined,
+                    icon: Icons.two_wheeler,
                     tone: colors.maintenance,
                     size: 38,
                     iconSize: 19,

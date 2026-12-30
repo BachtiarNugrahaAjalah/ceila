@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/di/injection.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/rolling_number.dart';
 import '../../../settings/data/settings_repository.dart';
 import '../../domain/entities/vehicle_entity.dart';
 import '../bloc/vehicle_bloc.dart';
@@ -76,6 +77,8 @@ class _VehiclesPageState extends State<VehiclesPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Kendaraan')),
       floatingActionButton: FloatingActionButton.extended(
+        // Every tab stays mounted, so two buttons must not share a hero tag.
+        heroTag: null,
         onPressed: () => _showAddDialog(context),
         icon: const Icon(Icons.add),
         label: const Text('Tambah'),
@@ -136,7 +139,7 @@ class _VehiclesPageState extends State<VehiclesPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     CeilaIconBadge(
-                      icon: Icons.directions_car_outlined,
+                      icon: Icons.two_wheeler,
                       tone: colors.maintenance,
                       size: 56,
                       iconSize: 28,
@@ -170,20 +173,20 @@ class _VehiclesPageState extends State<VehiclesPage> {
               .firstOrNull;
 
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
             children: [
               if (showKmPrompt && defaultVehicle != null) ...[
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: colors.maintenance.bg,
+                    color: CeilaColors.signal,
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Row(
                     children: [
                       Icon(
                         Icons.speed_outlined,
-                        color: colors.maintenance.fg,
+                        color: CeilaColors.onSignal,
                         size: 24,
                       ),
                       const SizedBox(width: 12),
@@ -194,7 +197,7 @@ class _VehiclesPageState extends State<VehiclesPage> {
                             Text(
                               'Perbarui kilometer kendaraan',
                               style: TextStyle(
-                                color: colors.maintenance.fg,
+                                color: CeilaColors.onSignal,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 14,
                               ),
@@ -205,7 +208,7 @@ class _VehiclesPageState extends State<VehiclesPage> {
                                   ? 'Catat kilometer terkini agar jadwal servis akurat.'
                                   : 'Terakhir diperbarui ${formatDateTime(_lastKmUpdatedAt!)}.',
                               style: TextStyle(
-                                color: colors.maintenance.fg,
+                                color: CeilaColors.onSignal,
                                 fontSize: 12.5,
                               ),
                             ),
@@ -215,8 +218,8 @@ class _VehiclesPageState extends State<VehiclesPage> {
                       const SizedBox(width: 8),
                       FilledButton(
                         style: FilledButton.styleFrom(
-                          backgroundColor: colors.maintenance.fg,
-                          foregroundColor: colors.maintenance.bg,
+                          backgroundColor: CeilaColors.onSignal,
+                          foregroundColor: CeilaColors.signal,
                           minimumSize: const Size(44, 40),
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                         ),
@@ -241,14 +244,18 @@ class _VehiclesPageState extends State<VehiclesPage> {
                 _VehicleCard(
                   vehicle: state.vehicles[i],
                   defaultName: defaultVehicle?.name,
-                  onOpenHistory: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => VehicleMaintenancePage(
-                        vehicleId: state.vehicles[i].id,
+                  onOpenHistory: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => VehicleMaintenancePage(
+                          vehicleId: state.vehicles[i].id,
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                    // The kilometers may have been updated there.
+                    if (mounted) await _loadKmTimestamp();
+                  },
                   onUpdateKm: () async {
                     final updated = await showUpdateKmDialog(
                       context,
@@ -373,7 +380,7 @@ class _VehicleCard extends StatelessWidget {
               Row(
                 children: [
                   CeilaIconBadge(
-                    icon: Icons.directions_car_outlined,
+                    icon: Icons.two_wheeler,
                     tone: vehicle.isDefault ? colors.task : colors.maintenance,
                     size: 42,
                     iconSize: 21,
@@ -402,21 +409,25 @@ class _VehicleCard extends StatelessWidget {
                             ],
                           ],
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '${formatNumber(vehicle.currentKm)} km',
-                          style: TextStyle(
-                            color: colors.textSecondary,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
                       ],
                     ),
                   ),
                   Icon(Icons.chevron_right, color: colors.textSecondary),
                 ],
+              ),
+              const SizedBox(height: 12),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: RollingNumber(
+                  '${formatNumber(vehicle.currentKm)} km',
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 30,
+                    height: 1.2,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.5,
+                  ),
+                ),
               ),
               const SizedBox(height: 10),
               const Divider(),

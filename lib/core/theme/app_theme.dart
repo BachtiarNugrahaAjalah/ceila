@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// Semantic color pair (foreground + tonal background), verified for WCAG AA
 /// contrast in both light and dark modes.
@@ -17,10 +18,25 @@ class CeilaColors extends ThemeExtension<CeilaColors> {
   final Color border;
   final Color textPrimary;
   final Color textSecondary;
+
+  /// Deep purple behind app bars and the summary blocks under them.
+  final Color header;
   final CeilaTone task;
   final CeilaTone income;
   final CeilaTone expense;
   final CeilaTone maintenance;
+
+  /// Text and muted text on [header].
+  static const onHeader = Color(0xFFFFFFFF);
+  static const onHeaderMuted = Color(0xFFD3C4F2);
+
+  /// Income and expense marks on [header].
+  static const incomeOnHeader = Color(0xFF8CBBFF);
+  static const expenseOnHeader = Color(0xFFFF8FA3);
+
+  /// Road-marking yellow, only for what needs the user's attention.
+  static const signal = Color(0xFFFFC93C);
+  static const onSignal = Color(0xFF2B1A00);
 
   const CeilaColors({
     required this.canvas,
@@ -29,6 +45,7 @@ class CeilaColors extends ThemeExtension<CeilaColors> {
     required this.border,
     required this.textPrimary,
     required this.textSecondary,
+    required this.header,
     required this.task,
     required this.income,
     required this.expense,
@@ -36,29 +53,31 @@ class CeilaColors extends ThemeExtension<CeilaColors> {
   });
 
   static const light = CeilaColors(
-    canvas: Color(0xFFF6F5F1),
+    canvas: Color(0xFFF7F6FB),
     surface: Color(0xFFFFFFFF),
-    surfaceSubtle: Color(0xFFEEECE5),
-    border: Color(0xFFE2DFD5),
-    textPrimary: Color(0xFF181A19),
-    textSecondary: Color(0xFF525754),
-    task: CeilaTone(fg: Color(0xFF0F6D66), bg: Color(0xFFE6F4F2)),
-    income: CeilaTone(fg: Color(0xFF166534), bg: Color(0xFFDCFCE7)),
-    expense: CeilaTone(fg: Color(0xFFB91C1C), bg: Color(0xFFFEE2E2)),
-    maintenance: CeilaTone(fg: Color(0xFF92400E), bg: Color(0xFFFEF3C7)),
+    surfaceSubtle: Color(0xFFEEEAF6),
+    border: Color(0xFFE0DAEC),
+    textPrimary: Color(0xFF1C1530),
+    textSecondary: Color(0xFF5D5573),
+    header: Color(0xFF3A1A70),
+    task: CeilaTone(fg: Color(0xFF5A2BBB), bg: Color(0xFFECE4FB)),
+    income: CeilaTone(fg: Color(0xFF1857A8), bg: Color(0xFFE1ECFB)),
+    expense: CeilaTone(fg: Color(0xFFB3203F), bg: Color(0xFFFCE4E9)),
+    maintenance: CeilaTone(fg: Color(0xFF7A4B00), bg: Color(0xFFFFEFC2)),
   );
 
   static const dark = CeilaColors(
-    canvas: Color(0xFF111413),
-    surface: Color(0xFF1A1F1E),
-    surfaceSubtle: Color(0xFF232A28),
-    border: Color(0xFF2E3734),
-    textPrimary: Color(0xFFF1F3F2),
-    textSecondary: Color(0xFFA6B0AC),
-    task: CeilaTone(fg: Color(0xFF5EEAD4), bg: Color(0xFF132E2C)),
-    income: CeilaTone(fg: Color(0xFF4ADE80), bg: Color(0xFF122B1D)),
-    expense: CeilaTone(fg: Color(0xFFF87171), bg: Color(0xFF331819)),
-    maintenance: CeilaTone(fg: Color(0xFFFBBF24), bg: Color(0xFF332610)),
+    canvas: Color(0xFF14101F),
+    surface: Color(0xFF1E1830),
+    surfaceSubtle: Color(0xFF282040),
+    border: Color(0xFF362C52),
+    textPrimary: Color(0xFFF3F0FA),
+    textSecondary: Color(0xFFB3A9CB),
+    header: Color(0xFF2A1650),
+    task: CeilaTone(fg: Color(0xFFC4A7FF), bg: Color(0xFF2F2250)),
+    income: CeilaTone(fg: Color(0xFF8CBBFF), bg: Color(0xFF172A47)),
+    expense: CeilaTone(fg: Color(0xFFFF8FA3), bg: Color(0xFF3E1826)),
+    maintenance: CeilaTone(fg: Color(0xFFFFC93C), bg: Color(0xFF372A0C)),
   );
 
   static CeilaColors of(BuildContext context) {
@@ -74,6 +93,7 @@ class CeilaColors extends ThemeExtension<CeilaColors> {
     Color? border,
     Color? textPrimary,
     Color? textSecondary,
+    Color? header,
     CeilaTone? task,
     CeilaTone? income,
     CeilaTone? expense,
@@ -86,6 +106,7 @@ class CeilaColors extends ThemeExtension<CeilaColors> {
       border: border ?? this.border,
       textPrimary: textPrimary ?? this.textPrimary,
       textSecondary: textSecondary ?? this.textSecondary,
+      header: header ?? this.header,
       task: task ?? this.task,
       income: income ?? this.income,
       expense: expense ?? this.expense,
@@ -103,6 +124,7 @@ class CeilaColors extends ThemeExtension<CeilaColors> {
       border: Color.lerp(border, other.border, t)!,
       textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
       textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
+      header: Color.lerp(header, other.header, t)!,
       task: CeilaTone(
         fg: Color.lerp(task.fg, other.task.fg, t)!,
         bg: Color.lerp(task.bg, other.task.bg, t)!,
@@ -124,9 +146,10 @@ class CeilaColors extends ThemeExtension<CeilaColors> {
 }
 
 class CeilaTheme {
-  static const Color brandPrimaryLight = Color(0xFF0F6D66);
-  static const Color brandPrimaryDark = Color(0xFF4FD1C5);
-  static const Color brandOnPrimaryDark = Color(0xFF072B28);
+  static const String fontFamily = 'PlusJakartaSans';
+  static const Color brandPrimaryLight = Color(0xFF6233C4);
+  static const Color brandPrimaryDark = Color(0xFFC4A7FF);
+  static const Color brandOnPrimaryDark = Color(0xFF26104F);
 
   static ThemeData light() => _build(
     brightness: Brightness.light,
@@ -174,6 +197,7 @@ class CeilaTheme {
     final baseText =
         (isDark ? Typography.whiteMountainView : Typography.blackMountainView)
             .apply(
+              fontFamily: fontFamily,
               bodyColor: colors.textPrimary,
               displayColor: colors.textPrimary,
             );
@@ -181,6 +205,7 @@ class CeilaTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
+      fontFamily: fontFamily,
       colorScheme: scheme,
       scaffoldBackgroundColor: colors.canvas,
       extensions: [colors],
@@ -196,28 +221,33 @@ class CeilaTheme {
         titleMedium: baseText.titleMedium?.copyWith(
           fontWeight: FontWeight.w600,
         ),
-        titleSmall: baseText.titleSmall?.copyWith(
-          fontWeight: FontWeight.w600,
-        ),
+        titleSmall: baseText.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+        bodyLarge: baseText.bodyLarge?.copyWith(letterSpacing: 0),
+        labelLarge: baseText.labelLarge?.copyWith(letterSpacing: 0),
+        labelMedium: baseText.labelMedium?.copyWith(letterSpacing: 0),
         bodyMedium: baseText.bodyMedium?.copyWith(
+          letterSpacing: 0,
           color: colors.textPrimary,
           height: 1.35,
         ),
         bodySmall: baseText.bodySmall?.copyWith(
+          letterSpacing: 0,
           color: colors.textSecondary,
           height: 1.35,
         ),
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: colors.canvas,
-        foregroundColor: colors.textPrimary,
+        backgroundColor: colors.header,
+        foregroundColor: CeilaColors.onHeader,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: TextStyle(
-          color: colors.textPrimary,
-          fontSize: 21,
+        titleTextStyle: const TextStyle(
+          fontFamily: fontFamily,
+          color: CeilaColors.onHeader,
+          fontSize: 20,
           fontWeight: FontWeight.w700,
           letterSpacing: -0.3,
         ),
@@ -273,7 +303,11 @@ class CeilaTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+          textStyle: const TextStyle(
+            fontFamily: fontFamily,
+            fontWeight: FontWeight.w600,
+            fontSize: 15,
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -297,19 +331,19 @@ class CeilaTheme {
         backgroundColor: primary,
         foregroundColor: onPrimary,
         elevation: 3,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: colors.surfaceSubtle,
         selectedColor: colors.task.bg,
         labelStyle: TextStyle(
+          fontFamily: fontFamily,
           color: colors.textPrimary,
           fontSize: 13,
           fontWeight: FontWeight.w500,
         ),
         secondaryLabelStyle: TextStyle(
+          fontFamily: fontFamily,
           color: colors.task.fg,
           fontSize: 13,
           fontWeight: FontWeight.w600,
