@@ -1,11 +1,15 @@
 package id.bachtiar.ceila
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -17,7 +21,7 @@ import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 object TransactionCaptureBridge {
     const val CHANNEL_NAME = "ceila/tx_capture"
@@ -27,6 +31,7 @@ object TransactionCaptureBridge {
     private const val STORE_PREFS = "ceila_tx_capture_store"
     private const val PENDING_KEY = "pending_transactions"
     private const val DRAFT_KEY = "draft_transaction"
+    private const val LEDGER_KEY = "read_notifications"
     const val EXTRA_TX_JSON = "ceila_tx_json"
     const val EXTRA_NOTIF_ID = "ceila_notif_id"
     const val EXTRA_OPEN_DRAFT = "ceila_open_draft"
@@ -34,7 +39,11 @@ object TransactionCaptureBridge {
     const val ACTION_DISMISS = "id.bachtiar.ceila.ACTION_DISMISS_TX"
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val recentSignatures = ConcurrentHashMap<String, Long>()
+
+    /** Each confirmation uses three request codes, so ids are three apart. */
+    private val nextNotificationId = AtomicInteger(
+        10_000 + ((System.currentTimeMillis() / 1000 * 3) and 0x3FFFFFFF).toInt(),
+    )
     @Volatile
     private var hostChannel: MethodChannel? = null
 
@@ -52,6 +61,19 @@ object TransactionCaptureBridge {
                     }
                     appContext.startActivity(intent)
                     result.success(true)
+                }
+                "hasUsageAccess" -> {
+                    result.success(PaymentReminderWatcher.hasUsageAccess(appContext))
+                }
+                "openUsageAccessSettings" -> {
+                    openUsageAccessSettings(appContext)
+                    result.success(true)
+                }
+                "refreshPaymentReminder" -> {
+                    // Turning it on must not ask about earlier visits.
+                    PaymentReminderWatcher.markHandled(appContext, System.currentTimeMillis())
+                    PaymentReminderWatcher.refresh(appContext)
+                    result.success(null)
                 }
                 "getPendingTransactions" -> {
                     result.success(getPending(appContext))
@@ -72,7 +94,7 @@ object TransactionCaptureBridge {
                         sourceApp = "GoPay",
                         note = "Sumber: GoPay • Simulasi notifikasi pembayaran QRIS Rp 25.000",
                     )
-                    showConfirmationNotification(appContext, sample)
+                    showConfirmationNotification(appContext, sample, System.currentTimeMillis())
                     result.success(true)
                 }
                 else -> result.notImplemented()
@@ -95,19 +117,46 @@ object TransactionCaptureBridge {
         return enabled.contains(context.packageName)
     }
 
-    fun isDuplicate(signature: String): Boolean {
-        val now = System.currentTimeMillis()
-        recentSignatures.entries.removeIf { now - it.value > 60_000L }
-        val prev = recentSignatures.put(signature, now)
-        return prev != null && (now - prev) < 60_000L
+    private fun openUsageAccessSettings(context: Context) {
+        val intent = Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            // Opens Ceila's own switch where the phone supports it.
+            context.startActivity(
+                Intent(intent).setData(Uri.parse("package:${context.packageName}")),
+            )
+        } catch (_: ActivityNotFoundException) {
+            context.startActivity(intent)
+        }
     }
 
-    fun showConfirmationNotification(context: Context, tx: ParsedTransaction) {
+    /** Returns false for a notification that was already read. */
+    fun markRead(context: Context, sbn: StatusBarNotification, text: String): Boolean {
+        val prefs = storePrefs(context)
+        val ledger = NotificationLedger(
+            prefs.getString(LEDGER_KEY, null),
+            System.currentTimeMillis(),
+        )
+        val isNew = ledger.accept(sbn.packageName, sbn.key, sbn.postTime, text)
+        if (isNew) prefs.edit().putString(LEDGER_KEY, ledger.save()).apply()
+        return isNew
+    }
+
+    /** Fixes the moment from which notifications count, if not yet done. */
+    fun prepareLedger(context: Context) {
+        val prefs = storePrefs(context)
+        if (prefs.contains(LEDGER_KEY)) return
+        prefs.edit()
+            .putString(LEDGER_KEY, NotificationLedger(null, System.currentTimeMillis()).save())
+            .apply()
+    }
+
+    fun showConfirmationNotification(context: Context, tx: ParsedTransaction, paidAt: Long) {
         val appContext = context.applicationContext
         val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureChannel(manager)
 
-        val notifId = (System.currentTimeMillis() and 0x7FFFFFFF).toInt().coerceAtLeast(10_000)
+        val notifId = nextNotificationId.getAndAdd(3)
         val json = JSONObject().apply {
             put("id", UUID.randomUUID().toString())
             put("type", tx.type)
@@ -116,7 +165,7 @@ object TransactionCaptureBridge {
             put("category", tx.category)
             put("sourceApp", tx.sourceApp)
             put("note", tx.note)
-            put("createdAt", System.currentTimeMillis())
+            put("createdAt", paidAt)
         }.toString()
 
         val immutableFlag = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -263,22 +312,54 @@ object TransactionCaptureBridge {
 }
 
 class TransactionNotificationListenerService : NotificationListenerService() {
+    /** Android calls this at boot and whenever it reconnects the listener. */
+    override fun onListenerConnected() {
+        TransactionCaptureBridge.prepareLedger(this)
+        PaymentReminderWatcher.addHost(this, HOST)
+        val waiting = try {
+            activeNotifications.orEmpty()
+        } catch (_: SecurityException) {
+            // Disconnected again in the meantime.
+            emptyArray<StatusBarNotification>()
+        }
+        waiting.sortedBy { it.postTime }.forEach(::read)
+    }
+
+    override fun onListenerDisconnected() {
+        PaymentReminderWatcher.removeHost(this, HOST)
+        requestRebind(ComponentName(this, TransactionNotificationListenerService::class.java))
+    }
+
+    override fun onDestroy() {
+        PaymentReminderWatcher.removeHost(this, HOST)
+        super.onDestroy()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (sbn == null) return
-        if (sbn.packageName == packageName) return
+        if (sbn != null) read(sbn)
+    }
+
+    private fun read(sbn: StatusBarNotification) {
+        if (sbn.packageName !in TransactionNotificationParser.supportedPackages) return
         if (sbn.isOngoing) return
-        if (!TransactionCaptureBridge.isEnabled(this)) return
 
         val extras = sbn.notification?.extras ?: return
-        val title = extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val bigText = extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT)?.toString()
-        val body = bigText ?: extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+        val body = bigText ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         if (title.isBlank() && body.isBlank()) return
 
-        val parsed = TransactionNotificationParser.parse(sbn.packageName, title, body) ?: return
-        val signature = "${sbn.packageName}|${parsed.type}|${parsed.amount}|${parsed.title}"
-        if (TransactionCaptureBridge.isDuplicate(signature)) return
+        // Also while detection is off, so turning it on does not bring up old ones.
+        if (!TransactionCaptureBridge.markRead(this, sbn, "$title|$body")) return
+        if (!TransactionCaptureBridge.isEnabled(this)) return
 
-        TransactionCaptureBridge.showConfirmationNotification(this, parsed)
+        val parsed = TransactionNotificationParser.parse(sbn.packageName, title, body) ?: return
+        PaymentReminderWatcher.onTransaction(this, sbn.packageName)
+        PaymentReminder.cancel(this, sbn.packageName)
+        TransactionCaptureBridge.showConfirmationNotification(this, parsed, sbn.postTime)
+    }
+
+    private companion object {
+        const val HOST = "listener"
     }
 }

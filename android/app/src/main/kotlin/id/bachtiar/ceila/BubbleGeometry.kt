@@ -31,6 +31,21 @@ object BubbleGeometry {
         return x to area.top + (travel * dock.heightFraction).roundToInt()
     }
 
+    /** Puts a message beside the bubble, inside [area]. */
+    fun messagePosition(
+        bubble: Pair<Int, Int>,
+        size: Int,
+        left: Boolean,
+        width: Int,
+        height: Int,
+        area: BubbleArea,
+    ): Pair<Int, Int> {
+        val x = if (left) bubble.first + size else bubble.first - width
+        val y = bubble.second + (size - height) / 2
+        return x.coerceIn(area.left, (area.right - width).coerceAtLeast(area.left)) to
+            y.coerceIn(area.top, (area.bottom - height).coerceAtLeast(area.top))
+    }
+
     fun isOnTarget(centerX: Int, centerY: Int, target: Pair<Int, Int>, radius: Int): Boolean {
         val dx = (centerX - target.first).toLong()
         val dy = (centerY - target.second).toLong()

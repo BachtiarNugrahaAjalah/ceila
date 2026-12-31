@@ -35,6 +35,7 @@ db.EntriesCompanion entryToCompanion(EntryEntity e) {
     type: drift.Value(_toDbType(e.type)),
     title: drift.Value(e.title),
     note: drift.Value(e.note),
+    createdAt: drift.Value(e.createdAt),
     dueDate: drift.Value(e.dueDate),
     isDone: drift.Value(e.isDone),
     reminderMode: drift.Value(

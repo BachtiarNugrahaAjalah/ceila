@@ -69,6 +69,17 @@ void main() {
       );
     });
 
+    test('allows a missing amount only for a draft', () {
+      final raw = {'type': 'expense', 'title': 'Pembayaran DANA'};
+      expect(TransactionCaptureService.parseTransactionMap(raw), isNull);
+      final draft = TransactionCaptureService.parseTransactionMap(
+        raw,
+        requireAmount: false,
+      );
+      expect(draft!.title, 'Pembayaran DANA');
+      expect(draft.amount, isNull);
+    });
+
     test('truncates overly long titles to 120 characters', () {
       final entry = TransactionCaptureService.parseTransactionMap({
         'type': 'expense',

@@ -52,6 +52,23 @@ class TransactionCaptureService {
     await _channel.invokeMethod<bool>('openNotificationAccessSettings');
   }
 
+  /// Whether Android lets Ceila see which app is in front.
+  Future<bool> hasUsageAccess() async {
+    if (!isPlatformSupported) return false;
+    return await _channel.invokeMethod<bool>('hasUsageAccess') ?? false;
+  }
+
+  Future<void> openUsageAccessSettings() async {
+    if (!isPlatformSupported) return;
+    await _channel.invokeMethod<bool>('openUsageAccessSettings');
+  }
+
+  /// Applies a changed setting to the reminder after a payment.
+  Future<void> refreshPaymentReminder() async {
+    if (!isPlatformSupported) return;
+    await _channel.invokeMethod<void>('refreshPaymentReminder');
+  }
+
   Future<void> sendTestConfirmation() async {
     if (!isPlatformSupported) return;
     await _channel.invokeMethod<bool>('sendTestConfirmation');
@@ -108,7 +125,8 @@ class TransactionCaptureService {
       );
       if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw);
-      final entry = parseTransactionMap(decoded);
+      // A payment reminder does not know the amount; the form asks for it.
+      final entry = parseTransactionMap(decoded, requireAmount: false);
       if (entry != null) {
         pendingDraft.value = entry;
       }
@@ -124,7 +142,10 @@ class TransactionCaptureService {
   }
 
   @visibleForTesting
-  static EntryEntity? parseTransactionMap(Object? raw) {
+  static EntryEntity? parseTransactionMap(
+    Object? raw, {
+    bool requireAmount = true,
+  }) {
     if (raw is! Map) return null;
     final type = switch (raw['type']) {
       'income' => EntryKind.income,
@@ -139,8 +160,7 @@ class TransactionCaptureService {
     if (type == null ||
         title is! String ||
         title.trim().isEmpty ||
-        amount == null ||
-        amount <= 0) {
+        (amount == null ? requireAmount : amount <= 0)) {
       return null;
     }
     final createdMs = raw['createdAt'];

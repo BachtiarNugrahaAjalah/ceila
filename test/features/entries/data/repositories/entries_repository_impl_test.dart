@@ -55,4 +55,24 @@ void main() {
             as EntriesCompanion;
     expect(companion.vehicleId.value, 3);
   });
+
+  test('keeps the time an entry was created', () async {
+    when(() => local.addEntry(any())).thenAnswer((_) async => 1);
+    final capturedAt = DateTime(2026, 11, 10, 8, 30);
+
+    await repository.addEntry(
+      EntryEntity(
+        type: EntryKind.expense,
+        title: 'Kopi',
+        createdAt: capturedAt,
+        amount: 25000,
+      ),
+    );
+
+    final companion =
+        verify(() => local.addEntry(captureAny())).captured.single
+            as EntriesCompanion;
+    expect(companion.createdAt.present, isTrue);
+    expect(companion.createdAt.value, capturedAt);
+  });
 }

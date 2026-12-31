@@ -31,7 +31,9 @@ class _SettingsPageState extends State<SettingsPage>
   final _txCapture = sl<TransactionCaptureService>();
   bool _reminders = true;
   bool _txCaptureEnabled = false;
+  bool _paymentReminder = false;
   bool _awaitingNotifAccess = false;
+  bool _awaitingUsageAccess = false;
   bool _loading = true;
 
   @override
@@ -53,6 +55,10 @@ class _SettingsPageState extends State<SettingsPage>
       _awaitingNotifAccess = false;
       _completeTxCaptureEnable();
     }
+    if (state == AppLifecycleState.resumed && _awaitingUsageAccess) {
+      _awaitingUsageAccess = false;
+      _completePaymentReminderEnable();
+    }
   }
 
   Future<void> _load() async {
@@ -73,8 +79,12 @@ class _SettingsPageState extends State<SettingsPage>
     if (storedTx && !grantedTx) {
       await _settings.setTransactionCaptureEnabled(false);
     }
+    final paymentReminder =
+        await _settings.getPaymentReminderEnabled() &&
+        await _txCapture.hasUsageAccess();
     if (mounted) {
       setState(() {
+        _paymentReminder = paymentReminder;
         _reminders = r;
         _txCaptureEnabled = effectiveTx;
         _loading = false;
@@ -215,7 +225,7 @@ class _SettingsPageState extends State<SettingsPage>
                         ),
                         title: const Text('Floating icon'),
                         subtitle: const Text(
-                          'Tombol cepat di atas aplikasi lain (butuh izin overlay).',
+                          'Menu catat cepat dan pintasan aplikasi di atas aplikasi lain (butuh izin overlay).',
                         ),
                         value: _overlayService.isEnabled.value,
                         onChanged: _overlayService.isBusy.value
@@ -255,6 +265,23 @@ class _SettingsPageState extends State<SettingsPage>
                         ),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: _sendTestTxNotification,
+                      ),
+                      const Divider(),
+                      SwitchListTile(
+                        secondary: CeilaIconBadge(
+                          icon: Icons.touch_app_outlined,
+                          tone: colors.expense,
+                          size: 38,
+                          iconSize: 19,
+                        ),
+                        title: const Text('Ingatkan setelah bayar'),
+                        subtitle: const Text(
+                          'Tanya setelah aplikasi bank/e-wallet ditutup tanpa '
+                          'notif transaksi. Muncul di floating icon, atau '
+                          'lewat notifikasi jika ikon mati.',
+                        ),
+                        value: _paymentReminder,
+                        onChanged: _setPaymentReminderEnabled,
                       ),
                     ],
                   ],
@@ -484,6 +511,7 @@ class _SettingsPageState extends State<SettingsPage>
   Future<void> _setTxCaptureEnabled(bool enabled) async {
     if (!enabled) {
       await _settings.setTransactionCaptureEnabled(false);
+      await _txCapture.refreshPaymentReminder();
       if (mounted) setState(() => _txCaptureEnabled = false);
       return;
     }
@@ -491,6 +519,7 @@ class _SettingsPageState extends State<SettingsPage>
     final granted = await _txCapture.isNotificationAccessGranted();
     if (granted) {
       await _settings.setTransactionCaptureEnabled(true);
+      await _txCapture.refreshPaymentReminder();
       if (mounted) setState(() => _txCaptureEnabled = true);
       return;
     }
@@ -528,6 +557,7 @@ class _SettingsPageState extends State<SettingsPage>
     final granted = await _txCapture.isNotificationAccessGranted();
     if (granted) {
       await _settings.setTransactionCaptureEnabled(true);
+      await _txCapture.refreshPaymentReminder();
       if (mounted) {
         setState(() => _txCaptureEnabled = true);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -543,6 +573,62 @@ class _SettingsPageState extends State<SettingsPage>
         ),
       );
     }
+  }
+
+  Future<void> _setPaymentReminderEnabled(bool enabled) async {
+    if (!enabled || await _txCapture.hasUsageAccess()) {
+      await _savePaymentReminder(enabled);
+      return;
+    }
+
+    if (!mounted) return;
+    final openSettings = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Izinkan akses penggunaan'),
+        content: const Text(
+          'Aktifkan Ceila di pengaturan Akses Penggunaan HP agar Ceila tahu '
+          'kapan aplikasi bank atau e-wallet ditutup. Ceila hanya melihat '
+          'aplikasi mana yang sedang dibuka, bukan isi layarnya.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Buka pengaturan'),
+          ),
+        ],
+      ),
+    );
+    if (openSettings != true) return;
+    _awaitingUsageAccess = true;
+    await _appLock.runWithoutLocking(
+      () => _txCapture.openUsageAccessSettings(),
+    );
+  }
+
+  Future<void> _completePaymentReminderEnable() async {
+    final granted = await _txCapture.hasUsageAccess();
+    if (granted) await _savePaymentReminder(true);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          granted
+              ? 'Pengingat setelah bayar aktif.'
+              : 'Izin akses penggunaan belum diaktifkan.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _savePaymentReminder(bool enabled) async {
+    await _settings.setPaymentReminderEnabled(enabled);
+    await _txCapture.refreshPaymentReminder();
+    if (mounted) setState(() => _paymentReminder = enabled);
   }
 
   Future<void> _sendTestTxNotification() async {

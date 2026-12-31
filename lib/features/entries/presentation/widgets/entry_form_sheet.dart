@@ -541,7 +541,8 @@ class _EntryFormSheetState extends State<EntryFormSheet> {
       type: _type,
       title: _title.text.trim(),
       note: _note.text.trim().isEmpty ? null : _note.text.trim(),
-      createdAt: widget.existing?.createdAt ?? DateTime.now(),
+      createdAt:
+          (widget.existing ?? widget.prefill)?.createdAt ?? DateTime.now(),
       dueDate: _type == EntryKind.task || _type == EntryKind.maintenance
           ? _dueDate
           : null,

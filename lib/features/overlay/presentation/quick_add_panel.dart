@@ -38,6 +38,9 @@ class QuickAddPanelState extends State<QuickAddPanel> {
   EntryKind _type = EntryKind.task;
   DateTime? _dueDate;
   bool _showTasks = false;
+
+  /// Title filled in by [startPayment], until it is saved or replaced.
+  String? _paymentTitle;
   bool _saving = false;
   bool _saved = false;
   String? _error;
@@ -62,6 +65,23 @@ class QuickAddPanelState extends State<QuickAddPanel> {
       controller.dispose();
     }
     super.dispose();
+  }
+
+  /// Prepares an expense called [title], or removes an untouched one when the
+  /// panel is opened normally. An unfinished note is never replaced.
+  void startPayment(String? title) {
+    final untouched =
+        _amount.text.isEmpty &&
+        _note.text.isEmpty &&
+        (_title.text.isEmpty || _title.text == _paymentTitle);
+    if (!untouched || (title == null && _paymentTitle == null)) return;
+    setState(() {
+      _title.text = title ?? '';
+      _type = title == null ? EntryKind.task : EntryKind.expense;
+      _category.clear();
+      _paymentTitle = title;
+      if (title != null) _showTasks = false;
+    });
   }
 
   /// Loads the tasks; called each time the panel opens.
@@ -139,6 +159,7 @@ class QuickAddPanelState extends State<QuickAddPanel> {
     setState(() {
       _dueDate = null;
       _saved = false;
+      _paymentTitle = null;
     });
   }
 

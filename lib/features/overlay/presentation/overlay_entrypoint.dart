@@ -11,8 +11,8 @@ import 'quick_add_panel.dart';
 
 /// Root of the panel that the floating icon opens.
 ///
-/// Android calls `open` when it has put the panel's window on screen and
-/// `back` for a back press; this calls `close` once the panel has slid away.
+/// Android calls `open` when it has put the panel's window on screen, with a
+/// title if it is about a payment that was just made, and `back` for a back press; this calls `close` once the panel has slid away.
 class QuickAddOverlayApp extends StatefulWidget {
   final QuickAddStore Function() openStore;
 
@@ -62,14 +62,14 @@ class _QuickAddOverlayAppState extends State<QuickAddOverlayApp>
   Future<void> _onNativeCall(MethodCall call) async {
     switch (call.method) {
       case 'open':
-        await _open();
+        await _open(call.arguments as String?);
       case 'back':
         // A date picker closes first.
         if (await _navigator.currentState?.maybePop() != true) await _close();
     }
   }
 
-  Future<void> _open() async {
+  Future<void> _open(String? paymentTitle) async {
     if (_isOpen) return;
     setState(() => _store = widget.openStore());
     unawaited(_loadTheme());
@@ -80,7 +80,9 @@ class _QuickAddOverlayAppState extends State<QuickAddOverlayApp>
     }
     // The panel gets its store in the next build.
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _panel.currentState?.refresh(),
+      (_) => _panel.currentState
+        ?..startPayment(paymentTitle)
+        ..refresh(),
     );
   }
 

@@ -28,6 +28,7 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -37,7 +38,8 @@ import kotlin.math.hypot
  * Keeps the floating icon on screen.
  *
  * The icon is a plain Android view, so it needs neither the app nor a Flutter
- * engine to be running. Tapping it opens [QuickAddPanel].
+ * engine to be running. Tapping it opens [BubbleMenu], which leads to
+ * [QuickAddPanel].
  */
 class BubbleService : Service() {
     companion object {
@@ -50,6 +52,8 @@ class BubbleService : Service() {
         private const val DOCK_PREFS = "ceila_bubble"
         private const val IDLE_DELAY_MS = 6_000L
         private const val MOVE_MS = 220L
+        private const val MESSAGE_MS = 20_000L
+        private const val REMINDER_HOST = "bubble"
 
         /** Window side; the 52dp icon leaves 6dp around it for its shadow. */
         private const val WINDOW_DP = 64
@@ -81,6 +85,18 @@ class BubbleService : Service() {
             instance?.panel?.restorePreferences()
         }
 
+        /**
+         * Asks about a payment next to the icon.
+         *
+         * Returns false if the icon is not on screen to do so.
+         */
+        fun showPaymentMessage(packageName: String, app: String): Boolean =
+            instance?.showMessage(packageName, app) ?: false
+
+        fun hidePaymentMessage(packageName: String) {
+            instance?.let { if (it.messagePackage == packageName) it.hideMessage() }
+        }
+
         fun isEnabled(context: Context): Boolean =
             context.getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE)
                 .getBoolean(ENABLED_KEY, false)
@@ -92,8 +108,12 @@ class BubbleService : Service() {
     private lateinit var params: WindowManager.LayoutParams
     private var bubble: FrameLayout? = null
     private var target: ImageView? = null
+    private var message: BubbleMessage? = null
+    private var messagePackage: String? = null
+    private val messageTimeout = Runnable { hideMessage() }
     private var animator: ValueAnimator? = null
     private var panel: QuickAddPanel? = null
+    private var menu: BubbleMenu? = null
     private var dock = BubbleDock(left = false, heightFraction = 0.68f)
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -119,6 +139,7 @@ class BubbleService : Service() {
             return START_NOT_STICKY
         }
         instance = this
+        PaymentReminderWatcher.addHost(this, REMINDER_HOST)
         // After a restart memory is short, so wait for the first tap instead.
         if (intent != null) handler.postDelayed({ panel().warmUp() }, 1_500)
         return START_STICKY
@@ -126,6 +147,9 @@ class BubbleService : Service() {
 
     override fun onDestroy() {
         instance = null
+        PaymentReminderWatcher.removeHost(this, REMINDER_HOST)
+        hideMessage()
+        menu?.close()
         handler.removeCallbacksAndMessages(null)
         animator?.cancel()
         panel?.destroy()
@@ -138,6 +162,9 @@ class BubbleService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        hideMessage()
+        // Its size was made for the old screen.
+        menu?.close()
         settle(tucked = false, animate = false)
     }
 
@@ -198,9 +225,9 @@ class BubbleService : Service() {
         val view = FrameLayout(this).apply {
             clipToPadding = false
             clipChildren = false
-            contentDescription = "Ceila, catat cepat"
+            contentDescription = "Ceila, buka menu"
             addView(icon, FrameLayout.LayoutParams(dp(ICON_DP), dp(ICON_DP), Gravity.CENTER))
-            setOnClickListener { openPanel() }
+            setOnClickListener { openMenu() }
             setOnTouchListener(DragListener(icon))
             // Otherwise a tap near the edge is taken as the back gesture.
             addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
@@ -241,15 +268,90 @@ class BubbleService : Service() {
     private fun panel(): QuickAddPanel = panel ?: QuickAddPanel(
         context = this,
         windowManager = windowManager,
-        onClosed = {
-            bubble?.visibility = View.VISIBLE
-            settle(tucked = false, animate = false)
-        },
+        onClosed = ::showBubbleAgain,
     ).also { panel = it }
 
-    private fun openPanel() {
+    private fun menu(): BubbleMenu = menu ?: BubbleMenu(
+        context = this,
+        windowManager = windowManager,
+        area = ::area,
+        onQuickAdd = { openPanel() },
+        onTurnOff = {
+            Toast.makeText(
+                applicationContext,
+                "Floating icon dimatikan. Nyalakan lagi di Pengaturan Ceila.",
+                Toast.LENGTH_LONG,
+            ).show()
+            stopByUser()
+        },
+        onClosed = ::showBubbleAgain,
+    ).also { menu = it }
+
+    private fun showBubbleAgain() {
+        bubble?.visibility = View.VISIBLE
+        settle(tucked = false, animate = false)
+    }
+
+    private fun openMenu() {
+        hideMessage()
         handler.removeCallbacks(tuck)
-        if (panel().open()) bubble?.visibility = View.GONE
+        if (menu().open()) bubble?.visibility = View.GONE
+    }
+
+    /** [paymentTitle] starts an expense with that title. */
+    private fun openPanel(paymentTitle: String? = null) {
+        hideMessage()
+        handler.removeCallbacks(tuck)
+        if (panel().open(paymentTitle)) bubble?.visibility = View.GONE
+    }
+
+    private fun showMessage(packageName: String, app: String): Boolean {
+        val icon = bubble ?: return false
+        if (icon.visibility != View.VISIBLE || !Settings.canDrawOverlays(this)) return false
+        hideMessage()
+        val card = BubbleMessage(
+            this,
+            PaymentReminder.question(app),
+            onYes = { openPanel(PaymentReminder.entryTitle(app)) },
+            onNo = { hideMessage() },
+        )
+        card.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val size = dp(WINDOW_DP)
+        val area = area()
+        val (x, y) = BubbleGeometry.messagePosition(
+            BubbleGeometry.position(dock, size, area),
+            size,
+            dock.left,
+            card.measuredWidth,
+            card.measuredHeight,
+            area,
+        )
+        val cardParams = overlayParams(size).also {
+            it.width = card.measuredWidth
+            it.height = card.measuredHeight
+            it.x = x
+            it.y = y
+        }
+        try {
+            windowManager.addView(card, cardParams)
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Message window refused", error)
+            return false
+        }
+        message = card
+        messagePackage = packageName
+        settle(tucked = false)
+        handler.postDelayed(messageTimeout, MESSAGE_MS)
+        return true
+    }
+
+    private fun hideMessage() {
+        handler.removeCallbacks(messageTimeout)
+        val card = message ?: return
+        message = null
+        messagePackage = null
+        removeWindow(card)
+        if (bubble != null) scheduleTuck()
     }
 
     private fun stopByUser() {
@@ -261,7 +363,7 @@ class BubbleService : Service() {
 
     private fun scheduleTuck() {
         handler.removeCallbacks(tuck)
-        handler.postDelayed(tuck, IDLE_DELAY_MS)
+        if (message == null) handler.postDelayed(tuck, IDLE_DELAY_MS)
     }
 
     /** Moves the bubble to its side; [tucked] dims it and hides a quarter. */
@@ -410,6 +512,8 @@ class BubbleService : Service() {
             if (!dragging) {
                 if (hypot(dx, dy) < slop) return
                 dragging = true
+                hideMessage()
+                handler.removeCallbacks(tuck)
                 showTarget()
             }
             val half = dp(WINDOW_DP) / 2

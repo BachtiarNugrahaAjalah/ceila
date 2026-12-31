@@ -8,6 +8,7 @@ class SettingsRepository {
   static const _lastKmUpdatedAt = 'last_km_updated_at';
   static const _themeMode = 'theme_mode';
   static const _txCaptureEnabled = 'tx_capture_enabled';
+  static const _paymentReminderEnabled = 'payment_reminder_enabled';
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
@@ -50,4 +51,9 @@ class SettingsRepository {
       (await _prefs).getBool(_txCaptureEnabled) ?? false;
   Future<void> setTransactionCaptureEnabled(bool v) async =>
       (await _prefs).setBool(_txCaptureEnabled, v);
+
+  Future<bool> getPaymentReminderEnabled() async =>
+      (await _prefs).getBool(_paymentReminderEnabled) ?? false;
+  Future<void> setPaymentReminderEnabled(bool v) async =>
+      (await _prefs).setBool(_paymentReminderEnabled, v);
 }

@@ -1,15 +1,9 @@
 package id.bachtiar.ceila
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
-import android.os.Build
 import android.util.Log
-import android.view.KeyEvent
 import android.view.WindowManager
-import android.widget.FrameLayout
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import io.flutter.FlutterInjector
 import io.flutter.embedding.android.FlutterTextureView
 import io.flutter.embedding.android.FlutterView
@@ -32,7 +26,7 @@ class QuickAddPanel(
     private var engine: FlutterEngine? = null
     private var channel: MethodChannel? = null
     private var flutterView: FlutterView? = null
-    private var window: PanelWindow? = null
+    private var window: OverlayWindow? = null
 
     fun warmUp() {
         engine()
@@ -51,12 +45,13 @@ class QuickAddPanel(
         plugins.add(SharedPreferencesPlugin())
     }
 
-    fun open(): Boolean {
+    /** [paymentTitle] asks the panel to start an expense with that title. */
+    fun open(paymentTitle: String? = null): Boolean {
         if (window != null) return true
         val engine = engine()
         val texture = FlutterTextureView(context).apply { isOpaque = false }
         val view = FlutterView(context, texture)
-        val root = PanelWindow(context) { channel?.invokeMethod("back", null) }
+        val root = OverlayWindow(context) { channel?.invokeMethod("back", null) }
         root.addView(view)
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -81,7 +76,7 @@ class QuickAddPanel(
         view.attachToFlutterEngine(engine)
         engine.lifecycleChannel.appIsResumed()
         view.requestFocus()
-        channel?.invokeMethod("open", null)
+        channel?.invokeMethod("open", paymentTitle)
         return true
     }
 
@@ -126,41 +121,4 @@ class QuickAddPanel(
                 ),
             )
         }
-
-    /** Reports back presses, which a window outside an activity must catch. */
-    @SuppressLint("ViewConstructor")
-    private class PanelWindow(
-        context: Context,
-        private val onBack: () -> Unit,
-    ) : FrameLayout(context) {
-        private var callback: Any? = null
-
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val back = OnBackInvokedCallback { onBack() }
-                callback = back
-                findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                    back,
-                )
-            }
-        }
-
-        override fun onDetachedFromWindow() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                (callback as? OnBackInvokedCallback)?.let {
-                    findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(it)
-                }
-                callback = null
-            }
-            super.onDetachedFromWindow()
-        }
-
-        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-            if (event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
-            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBack()
-            return true
-        }
-    }
 }

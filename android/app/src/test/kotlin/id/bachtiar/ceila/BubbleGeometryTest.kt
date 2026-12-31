@@ -46,4 +46,21 @@ class BubbleGeometryTest {
         assertTrue(BubbleGeometry.isOnTarget(560, 2180, target, radius = 180))
         assertFalse(BubbleGeometry.isOnTarget(1000, 2200, target, radius = 180))
     }
+
+    @Test
+    fun messageSitsBesideTheBubbleAndStaysOnScreen() {
+        val area = BubbleArea(0, 100, 1000, 2000)
+        assertEquals(
+            500 to 950,
+            BubbleGeometry.messagePosition(900 to 900, 100, false, 400, 0, area),
+        )
+        assertEquals(
+            100 to 100,
+            BubbleGeometry.messagePosition(0 to 100, 100, true, 400, 300, area),
+        )
+        assertEquals(
+            500 to 1700,
+            BubbleGeometry.messagePosition(900 to 1900, 100, false, 400, 300, area),
+        )
+    }
 }

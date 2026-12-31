@@ -42,30 +42,36 @@ object TransactionNotificationParser {
         "id.flip" to "Flip",
     )
 
-    private val blockedKeywords = listOf(
-        "otp",
-        "kode verifikasi",
-        "kode rahasia",
-        "jangan berikan",
-        "jangan bagikan",
-        "promo",
-        "diskon",
-        "voucher",
-        "cashback hingga",
-        "cashback s/d",
-        "menangkan",
-        "undian",
-        "gagal",
-        "ditolak",
-        "dibatalkan",
-        "kadaluarsa",
-        "kedaluwarsa",
-        "login",
-        "masuk akun",
-        "verifikasi",
-        "reset pin",
-        "ubah pin",
+    /** Gojek and Shopee are left out: most visits there are not payments. */
+    val paymentPackages: Set<String> =
+        supportedPackages.keys - setOf("com.gojek.app", "com.shopee.id")
+
+    private val failureKeywords = listOf("gagal", "ditolak", "dibatalkan")
+
+    private val securityRegex = Regex(
+        """\botp\b|kode verifikasi|kode rahasia|jangan berikan|jangan bagikan|""" +
+            """\blogin\b|masuk akun|verifikasi|reset pin|ubah pin""",
     )
+
+    private val promoRegex = Regex(
+        """promo|diskon|voucher|cashback hingga|cashback s/d|menangkan|undian|""" +
+            """kadaluarsa|kedaluwarsa""",
+    )
+
+    /** Conditions of an offer, not a payment that already happened. */
+    private val offerRegex = Regex(
+        """\b(min|minimal|minimum|hingga|s/d|cuma|hanya|setiap|yuk|buruan|klaim)\b""",
+    )
+
+    private val completedRegex = Regex(
+        """\b(pembayaran|transaksi|transfer|pembelian|pengiriman|penarikan|top ?up|""" +
+            """isi saldo|qris|bayar|kirim|payment|refund)\b.*\b(berhasil|sukses|successful|diterima)\b|""" +
+            """\b(berhasil|sukses|telah)\s+(di)?(bayar|transfer|kirim|terima|debit|kredit)|""" +
+            """\b(didebit|dikreditkan)\b|\b(uang|dana|transfer|saldo) masuk\b""",
+    )
+
+    /** Ends a clause, but not inside "Rp25.000,00". */
+    private val clauseEnd = Regex("""(?<=[.,!?;])\s+""")
 
     private val incomeKeywords = listOf(
         "uang masuk",
@@ -140,13 +146,10 @@ object TransactionNotificationParser {
     fun parseWithSource(sourceApp: String, title: String, text: String): ParsedTransaction? {
         val combined = "$title $text".trim().replace(Regex("\\s+"), " ")
         if (combined.isEmpty()) return null
-        val lower = combined.lowercase(Locale.ROOT)
+        val payment = withoutNoise(combined) ?: return null
+        val lower = payment.lowercase(Locale.ROOT)
 
-        if (blockedKeywords.any { lower.contains(it) }) {
-            return null
-        }
-
-        val amount = extractAmount(combined) ?: return null
+        val amount = extractAmount(payment) ?: return null
         if (amount <= 0L) return null
 
         // "kredit" means money in, except in "kartu kredit".
@@ -157,7 +160,7 @@ object TransactionNotificationParser {
 
         // Income takes priority when explicit incoming phrases appear (e.g. "Transfer masuk ... berhasil").
         val type = if (isIncome) "income" else "expense"
-        val parsedTitle = extractTitle(sourceApp, type, combined)
+        val parsedTitle = extractTitle(sourceApp, type, payment)
         val category = guessCategory(type, lower)
         val snippet = combined.take(140)
         val note = "Sumber: $sourceApp • $snippet"
@@ -170,6 +173,28 @@ object TransactionNotificationParser {
             sourceApp = sourceApp,
             note = note,
         )
+    }
+
+    /**
+     * Drops advertising and security advice that apps attach to a payment.
+     *
+     * Returns null if what remains is not clearly a finished payment.
+     */
+    private fun withoutNoise(text: String): String? {
+        val lower = text.lowercase(Locale.ROOT)
+        if (failureKeywords.any { lower.contains(it) }) return null
+        if (!promoRegex.containsMatchIn(lower) && !securityRegex.containsMatchIn(lower)) {
+            return text
+        }
+        val kept = text.split(clauseEnd).filter { clause ->
+            val part = clause.lowercase(Locale.ROOT)
+            !securityRegex.containsMatchIn(part) &&
+                (!promoRegex.containsMatchIn(part) || completedRegex.containsMatchIn(part))
+        }.joinToString(" ")
+        val keptLower = kept.lowercase(Locale.ROOT)
+        return kept.takeIf {
+            completedRegex.containsMatchIn(keptLower) && !offerRegex.containsMatchIn(keptLower)
+        }
     }
 
     fun extractAmount(text: String): Long? {

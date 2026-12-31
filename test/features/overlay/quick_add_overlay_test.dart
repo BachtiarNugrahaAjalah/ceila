@@ -50,12 +50,16 @@ void main() {
   late _FakeStore store;
   late List<String> nativeCalls;
 
-  Future<void> fromNative(WidgetTester tester, String method) async {
+  Future<void> fromNative(
+    WidgetTester tester,
+    String method, [
+    String? argument,
+  ]) async {
     // Not awaited: closing finishes only after the frames pumped below.
     unawaited(
       tester.binding.defaultBinaryMessenger.handlePlatformMessage(
         channel.name,
-        channel.codec.encodeMethodCall(MethodCall(method)),
+        channel.codec.encodeMethodCall(MethodCall(method, argument)),
         (_) {},
       ),
     );
@@ -140,5 +144,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.completed, [7]);
     expect(find.text('Bayar listrik'), findsNothing);
+  });
+
+  testWidgets('a payment reminder only leaves the amount to fill in', (
+    tester,
+  ) async {
+    await open(tester);
+    await fromNative(tester, 'back');
+    await fromNative(tester, 'open', 'Pembayaran DANA');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Nominal (Rp)'),
+      '25000',
+    );
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+
+    expect(store.added.single.type, EntryKind.expense);
+    expect(store.added.single.title, 'Pembayaran DANA');
+    expect(store.added.single.amount, 25000);
+  });
+
+  testWidgets('a payment reminder keeps an unfinished note', (tester) async {
+    await open(tester);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Judul'), 'Servis');
+    await fromNative(tester, 'back');
+    await fromNative(tester, 'open', 'Pembayaran DANA');
+    expect(find.text('Servis'), findsWidgets);
+    expect(find.text('Pembayaran DANA'), findsNothing);
+  });
+
+  testWidgets('an unused payment is gone on the next normal open', (
+    tester,
+  ) async {
+    await open(tester);
+    await fromNative(tester, 'back');
+    await fromNative(tester, 'open', 'Pembayaran DANA');
+    expect(find.text('Pembayaran DANA'), findsOneWidget);
+    await fromNative(tester, 'back');
+    await fromNative(tester, 'open');
+    expect(find.text('Pembayaran DANA'), findsNothing);
   });
 }
